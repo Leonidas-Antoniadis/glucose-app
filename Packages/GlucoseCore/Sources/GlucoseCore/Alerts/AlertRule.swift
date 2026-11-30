@@ -70,6 +70,9 @@ public struct AlertRule: Codable, Hashable, Identifiable, Sendable {
     /// Maximum number of repeats. nil = until acknowledged.
     public var maxRepeats: Int?
     public var snoozeMinutes: Int
+    /// Keep a snooze running when the value recovers, so going back past the threshold during
+    /// it stays quiet. Off: a snooze ends once the rule re-arms. Never applies to an urgent low.
+    public var keepsSnoozeAfterRecovery: Bool
     public var schedule: AlertSchedule
     /// Only alert once the value has been past the threshold for this long (avoids compression lows).
     public var confirmationMinutes: Int
@@ -88,6 +91,7 @@ public struct AlertRule: Codable, Hashable, Identifiable, Sendable {
         repeatIntervalMinutes: Int? = 5,
         maxRepeats: Int? = nil,
         snoozeMinutes: Int = 30,
+        keepsSnoozeAfterRecovery: Bool = false,
         schedule: AlertSchedule = .always,
         confirmationMinutes: Int = 0,
         rearmMarginMgdL: Double = 5
@@ -103,9 +107,54 @@ public struct AlertRule: Codable, Hashable, Identifiable, Sendable {
         self.repeatIntervalMinutes = repeatIntervalMinutes
         self.maxRepeats = maxRepeats
         self.snoozeMinutes = snoozeMinutes
+        self.keepsSnoozeAfterRecovery = keepsSnoozeAfterRecovery
         self.schedule = schedule
         self.confirmationMinutes = confirmationMinutes
         self.rearmMarginMgdL = rearmMarginMgdL
+    }
+
+    // Rules saved before "keep snooze after recovery" existed have no key for it.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        direction = try container.decode(AlertDirection.self, forKey: .direction)
+        isEnabled = try container.decode(Bool.self, forKey: .isEnabled)
+        thresholdMgdL = try container.decode(Double.self, forKey: .thresholdMgdL)
+        sound = try container.decode(SoundStyle.self, forKey: .sound)
+        isCritical = try container.decode(Bool.self, forKey: .isCritical)
+        criticalVolume = try container.decode(Double.self, forKey: .criticalVolume)
+        repeatIntervalMinutes = try container.decodeIfPresent(Int.self, forKey: .repeatIntervalMinutes)
+        maxRepeats = try container.decodeIfPresent(Int.self, forKey: .maxRepeats)
+        snoozeMinutes = try container.decode(Int.self, forKey: .snoozeMinutes)
+        keepsSnoozeAfterRecovery = try container.decodeIfPresent(Bool.self, forKey: .keepsSnoozeAfterRecovery) ?? false
+        schedule = try container.decode(AlertSchedule.self, forKey: .schedule)
+        confirmationMinutes = try container.decode(Int.self, forKey: .confirmationMinutes)
+        rearmMarginMgdL = try container.decode(Double.self, forKey: .rearmMarginMgdL)
+    }
+
+    /// Longest snooze for most rules: a whole night.
+    public static let longestSnoozeMinutes = 12 * 60
+    /// An urgent low can't be snoozed for longer than this.
+    public static let longestUrgentLowSnoozeMinutes = 4 * 60
+
+    /// A low at or below the urgent-low line (60 mg/dL).
+    public var isUrgentLow: Bool {
+        direction == .low && thresholdMgdL <= AlertRuleSet.urgentLowMgdL
+    }
+
+    public var longestSnoozeMinutes: Int {
+        isUrgentLow ? Self.longestUrgentLowSnoozeMinutes : Self.longestSnoozeMinutes
+    }
+
+    /// The snooze length used: the setting, within this rule's longest.
+    public var effectiveSnoozeMinutes: Int {
+        min(max(snoozeMinutes, 1), longestSnoozeMinutes)
+    }
+
+    /// Whether a snooze keeps running after a recovery. An urgent low always alerts on a new low.
+    public var snoozeHoldsAfterRecovery: Bool {
+        keepsSnoozeAfterRecovery && !isUrgentLow
     }
 
     /// True while the value is past the threshold (strictly below a low, strictly above a high).

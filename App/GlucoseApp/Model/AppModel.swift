@@ -122,16 +122,18 @@ final class AppModel {
 
     /// The sounding alerts by id, kept as observed state (the engine itself isn't observed), so
     /// Home shows Snooze, or "Snoozed until …" once tapped, and nothing once the alert is over.
+    /// A snooze kept after glucose recovered ("Don't re-arm while snoozed") shows until it ends.
     private(set) var soundingAlerts: [UUID: AlertStatus] = [:]
 
     private func syncAlertStatus() {
         let now = Date()
         var status: [UUID: AlertStatus] = [:]
-        for rule in settings.ruleSet.rules where engine.isFiring(rule.id) {
-            status[rule.id] = AlertStatus(snoozedUntil: engine.states[rule.id]?.snoozedUntil.flatMap { $0 > now ? $0 : nil })
-        }
-        for alert in settings.ruleSet.trendAlerts where engine.isFiring(alert.id) {
-            status[alert.id] = AlertStatus(snoozedUntil: engine.trendStates[alert.id]?.snoozedUntil.flatMap { $0 > now ? $0 : nil })
+        let ids = settings.ruleSet.rules.map(\.id) + settings.ruleSet.trendAlerts.map(\.id)
+        for id in ids {
+            let snoozedUntil = engine.snoozedUntil(id, now: now)
+            if engine.isFiring(id) || snoozedUntil != nil {
+                status[id] = AlertStatus(snoozedUntil: snoozedUntil)
+            }
         }
         if status != soundingAlerts { soundingAlerts = status }
     }
@@ -708,6 +710,13 @@ final class AppModel {
         saveAlertState(force: true)
         if demoAhead { scheduleDemoAlertsAhead() }
         // The Live Activity drops its Snooze button.
+        updateSurfaces()
+    }
+
+    /// End snooze on Home: the alert sounds again at the next reading if glucose is still past it.
+    func endSnooze(ruleID: UUID) {
+        engine.endSnooze(ruleID: ruleID, at: Date())
+        saveAlertState(force: true)
         updateSurfaces()
     }
 

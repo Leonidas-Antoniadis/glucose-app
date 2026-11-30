@@ -38,7 +38,9 @@ public struct AlertEvent: Hashable, Sendable {
 ///   crossed at the same time are marked as handled, so you get one alarm, not three. Once the
 ///   more severe rule stops, a covered rule reminds on its own repeat interval.
 /// - A rule fires once per crossing, repeats per its settings until acknowledged, and re-arms
-///   only after the value recovers past threshold + margin.
+///   only after the value recovers past threshold + margin. Re-arming ends a snooze, unless the
+///   rule keeps its snooze after recovery (never an urgent low).
+/// - A more severe rule that starts sounding ends the snoozes of the lighter rules it covers.
 /// - A reading that comes long after the previous one starts a new episode, since a recovery
 ///   or a new low inside the gap was never seen.
 /// - Repeats are checked when readings arrive (about every minute). Missing-data alerts are
@@ -177,8 +179,14 @@ public struct AlertEngine: Sendable {
                 if state.isCrossed {
                     if state.crossedSince == nil { state.crossedSince = now }
                 } else if rule.hasRecovered(at: value) {
-                    if state.firedAt != nil { record(now, "re-armed \(rule.name) at \(show(value))") }
+                    // With "keep snooze after recovery", going back past the threshold stays
+                    // quiet until the snooze runs out.
+                    let held = rule.snoozeHoldsAfterRecovery ? state.snoozedUntil.flatMap { $0 > now ? $0 : nil } : nil
+                    if state.firedAt != nil {
+                        record(now, "re-armed \(rule.name) at \(show(value))" + (held.map { ", still snoozed until \(timeText($0))" } ?? ""))
+                    }
                     state = RuleState()
+                    state.snoozedUntil = held
                     quietNotes[rule.id] = nil
                 }
                 states[rule.id] = state
@@ -207,10 +215,12 @@ public struct AlertEngine: Sendable {
             // once the top rule stops they remind on their own interval unless acknowledged.
             let topSnooze = states[top.id]?.snoozedUntil
             for rule in active.dropFirst() where states[rule.id]?.firedAt == nil {
+                // A snooze kept after a recovery gives way to the more severe rule's.
+                let endsSnooze = states[rule.id]?.snoozedUntil.map { $0 > now } == true && topSnooze.map { $0 > now } != true
                 states[rule.id]?.firedAt = now
                 states[rule.id]?.lastNotifiedAt = now
                 states[rule.id]?.snoozedUntil = topSnooze
-                record(now, "suppressed \(rule.name) (covered by \(top.name)) at \(show(value))")
+                record(now, "suppressed \(rule.name) (covered by \(top.name)) at \(show(value))" + (endsSnooze ? ", ending its snooze" : ""))
             }
 
             // 4. Decide whether the top rule sounds now.
@@ -221,6 +231,13 @@ public struct AlertEngine: Sendable {
                     state.firedAt = now
                     state.repeatCount = 0
                     state.snoozedUntil = nil
+                    // A more severe alert sounding ends the snoozes of the lighter ones, so a long
+                    // night snooze can't hide what follows an urgent low nobody answered.
+                    // Snoozing this alert snoozes them all again.
+                    for covered in active.dropFirst() where states[covered.id]?.snoozedUntil.map({ $0 > now }) == true {
+                        states[covered.id]?.snoozedUntil = nil
+                        record(now, "ended the snooze of \(covered.name): \(top.name) is sounding")
+                    }
                 case .afterSnooze:
                     state.snoozedUntil = nil
                     state.repeatCount = 0
@@ -321,13 +338,14 @@ public struct AlertEngine: Sendable {
         if let rule = ruleSet.rules.first(where: { $0.id == ruleID }) {
             if isFiring(ruleID) {
                 for other in ruleSet.rules(for: rule.direction) where other.isEnabled && isFiring(other.id) {
-                    states[other.id]?.snoozedUntil = date.addingTimeInterval(Double(other.snoozeMinutes) * 60)
-                    record(date, "snoozed \(other.name)")
+                    states[other.id]?.snoozedUntil = date.addingTimeInterval(Double(other.effectiveSnoozeMinutes) * 60)
+                    record(date, "snoozed \(other.name) for \(SnoozeLength.text(minutes: other.effectiveSnoozeMinutes))"
+                           + (other.snoozeHoldsAfterRecovery ? ", even if it recovers" : ""))
                 }
                 return true
             }
-            if states[ruleID] == nil, let eventDate, date.timeIntervalSince(eventDate) < Double(rule.snoozeMinutes) * 60 {
-                states[ruleID, default: RuleState()].snoozedUntil = date.addingTimeInterval(Double(rule.snoozeMinutes) * 60)
+            if states[ruleID] == nil, let eventDate, date.timeIntervalSince(eventDate) < Double(rule.effectiveSnoozeMinutes) * 60 {
+                states[ruleID, default: RuleState()].snoozedUntil = date.addingTimeInterval(Double(rule.effectiveSnoozeMinutes) * 60)
                 record(date, "snoozed \(rule.name) (alert from before a relaunch)")
                 return true
             }
@@ -350,6 +368,26 @@ public struct AlertEngine: Sendable {
     public mutating func snooze(ruleID: UUID, until date: Date) {
         states[ruleID, default: RuleState()].snoozedUntil = date
         record(date, "snoozed \(ruleID) until \(date)")
+    }
+
+    /// When an alert's snooze ends, if one is running.
+    public func snoozedUntil(_ ruleID: UUID, now: Date) -> Date? {
+        let until = states[ruleID]?.snoozedUntil ?? trendStates[ruleID]?.snoozedUntil
+        return until.flatMap { $0 > now ? $0 : nil }
+    }
+
+    /// Ends a snooze early (End snooze). An alert still past its threshold sounds at the next reading.
+    public mutating func endSnooze(ruleID: UUID, at date: Date) {
+        guard snoozedUntil(ruleID, now: date) != nil else { return }
+        if states[ruleID] != nil {
+            // A rule that already alerted in this episode says "Snooze over"; otherwise it's a new alert.
+            let firing = isFiring(ruleID)
+            states[ruleID]?.snoozedUntil = firing ? date : nil
+        } else {
+            trendStates[ruleID]?.snoozedUntil = nil
+        }
+        let name = ruleSet.rules.first { $0.id == ruleID }?.name ?? ruleSet.trendAlerts.first { $0.id == ruleID }?.name ?? "\(ruleID)"
+        record(date, "snooze of \(name) ended early")
     }
 
     /// Whether an alert is in an episode it already announced: a threshold rule that fired and

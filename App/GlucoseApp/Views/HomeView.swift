@@ -304,7 +304,7 @@ struct RecentAlertsList: View {
             let events = Array(model.recentEvents.prefix(10))
             ForEach(Array(events.enumerated()), id: \.offset) { index, event in
                 // Snooze only on the newest row of an alert that is sounding now: on an old row it
-                // would silence the next episode.
+                // would silence the next episode. A snooze still running shows with End snooze.
                 let isNewestOfRule = !events.prefix(index).contains { $0.ruleID == event.ruleID }
                 HStack {
                     Image(systemName: event.direction == .low ? "arrow.down.circle.fill" : "arrow.up.circle.fill")
@@ -320,9 +320,14 @@ struct RecentAlertsList: View {
                     Spacer()
                     if isNewestOfRule, let status = model.soundingAlerts[event.ruleID] {
                         if let until = status.snoozedUntil {
-                            Text("Snoozed until \(until.formatted(date: .omitted, time: .shortened))")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text("Snoozed until \(until.formatted(date: .omitted, time: .shortened))")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Button("End snooze") { model.endSnooze(ruleID: event.ruleID) }
+                                    .font(.caption)
+                                    .buttonStyle(.borderless)
+                            }
                         } else {
                             Button("Snooze") { model.acknowledge(ruleID: event.ruleID) }
                                 .buttonStyle(.bordered)
