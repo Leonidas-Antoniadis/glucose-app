@@ -152,6 +152,8 @@ struct ActivityAlert: Codable, Hashable {
     /// When glucose first went past the threshold in this episode.
     var since: Date
     var snoozedUntil: Date?
+    /// Sleep: quiet for 6 hours.
+    var asleepUntil: Date?
 }
 
 struct GlucoseActivityAttributes: ActivityAttributes {

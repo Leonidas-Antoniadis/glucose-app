@@ -4,6 +4,8 @@ import AppIntents
 /// What a Lock Screen button asks the app to do with a sounding alert.
 enum AlertIntentAction: String {
     case snooze
+    /// Quiet for 6 hours, even if glucose recovers and crosses again.
+    case sleep
     /// Snooze, and log that a low is being treated.
     case treating
 }
@@ -51,6 +53,27 @@ struct SnoozeAlertIntent: LiveActivityIntent {
     func perform() async throws -> some IntentResult {
         if let id = UUID(uuidString: ruleID) {
             await AlertIntentBridge.shared.receive(.snooze, ruleID: id)
+        }
+        return .result()
+    }
+}
+
+/// The Live Activity's Sleep button: the alert stays quiet for 6 hours.
+struct SleepAlertIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Put glucose alert to sleep for 6 hours"
+
+    @Parameter(title: "Alert")
+    var ruleID: String
+
+    init() {}
+
+    init(ruleID: String) {
+        self.ruleID = ruleID
+    }
+
+    func perform() async throws -> some IntentResult {
+        if let id = UUID(uuidString: ruleID) {
+            await AlertIntentBridge.shared.receive(.sleep, ruleID: id)
         }
         return .result()
     }

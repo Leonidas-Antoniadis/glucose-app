@@ -89,6 +89,7 @@ final class AppModel {
         sensor.onReadings = { [weak self] readings, live in self?.ingest(readings, live: live) }
         sensor.onEvent = { [weak self] event in self?.handleSensorEvent(event) }
         notifications.onSnooze = { [weak self] id, sentAt in self?.acknowledge(ruleID: id, eventDate: sentAt) }
+        notifications.onSleep = { [weak self] id in self?.sleep(ruleID: id) }
         notifications.onTreating = { [weak self] id, sentAt in self?.handleLockScreenAction(.treating, ruleID: id, eventDate: sentAt) }
         // The Live Activity's Snooze and Treating buttons.
         AlertIntentBridge.shared.handler = { [weak self] action, id in self?.handleLockScreenAction(action, ruleID: id) }
@@ -115,25 +116,31 @@ final class AppModel {
     /// observed), so an open log screen shows new decisions.
     private(set) var decisionLog: [String] = []
 
-    /// An alert that is sounding now, and when its snooze ends if it's snoozed.
+    /// An alert that is sounding now (or asleep), and when its snooze or sleep ends.
     struct AlertStatus: Equatable {
         var snoozedUntil: Date?
+        var asleepUntil: Date?
     }
 
     /// The sounding alerts by id, kept as observed state (the engine itself isn't observed), so
-    /// Home shows Snooze, or "Snoozed until …" once tapped, and nothing once the alert is over.
-    /// A snooze kept after glucose recovered ("Don't re-arm while snoozed") shows until it ends.
+    /// Home shows Snooze and Sleep, or "Snoozed until …" once tapped, and nothing once the alert is
+    /// over. An alert put to sleep shows "Asleep until …" with Wake until the 6 hours are up.
     private(set) var soundingAlerts: [UUID: AlertStatus] = [:]
 
     private func syncAlertStatus() {
         let now = Date()
         var status: [UUID: AlertStatus] = [:]
-        let ids = settings.ruleSet.rules.map(\.id) + settings.ruleSet.trendAlerts.map(\.id)
-        for id in ids {
-            let snoozedUntil = engine.snoozedUntil(id, now: now)
-            if engine.isFiring(id) || snoozedUntil != nil {
-                status[id] = AlertStatus(snoozedUntil: snoozedUntil)
-            }
+        for rule in settings.ruleSet.rules {
+            let asleep = engine.asleepUntil(rule.id, now: now)
+            guard engine.isFiring(rule.id) || asleep != nil else { continue }
+            status[rule.id] = AlertStatus(snoozedUntil: engine.states[rule.id]?.snoozedUntil.flatMap { $0 > now ? $0 : nil },
+                                          asleepUntil: asleep)
+        }
+        for alert in settings.ruleSet.trendAlerts {
+            let asleep = engine.asleepUntil(alert.id, now: now)
+            guard engine.isFiring(alert.id) || asleep != nil else { continue }
+            status[alert.id] = AlertStatus(snoozedUntil: engine.trendStates[alert.id]?.snoozedUntil.flatMap { $0 > now ? $0 : nil },
+                                           asleepUntil: asleep)
         }
         if status != soundingAlerts { soundingAlerts = status }
     }
@@ -492,7 +499,8 @@ final class AppModel {
         if let rule = sounding.first, let state = engine.states[rule.id] {
             extras.alert = ActivityAlert(name: rule.name, ruleID: rule.id.uuidString, isLow: rule.direction == .low,
                                          since: state.crossedSince ?? state.firedAt ?? Date(),
-                                         snoozedUntil: state.snoozedUntil.flatMap { $0 > Date() ? $0 : nil })
+                                         snoozedUntil: state.snoozedUntil.flatMap { $0 > Date() ? $0 : nil },
+                                         asleepUntil: engine.asleepUntil(rule.id, now: Date()))
         }
         return extras
     }
@@ -520,6 +528,10 @@ final class AppModel {
     /// Snooze or Treating from a notification or the Live Activity. Treating also logs it, so
     /// the logbook shows when the low was treated.
     func handleLockScreenAction(_ action: AlertIntentAction, ruleID: UUID, eventDate: Date? = nil) {
+        if action == .sleep {
+            sleep(ruleID: ruleID)
+            return
+        }
         // Once per few minutes: Treating tapped on the notification and on the card is one treatment.
         let recentlyLogged = logbook.contains {
             $0.text == Self.treatingNote && Date().timeIntervalSince($0.date) < 10 * 60
@@ -713,9 +725,22 @@ final class AppModel {
         updateSurfaces()
     }
 
-    /// End snooze on Home: the alert sounds again at the next reading if glucose is still past it.
-    func endSnooze(ruleID: UUID) {
-        engine.endSnooze(ruleID: ruleID, at: Date())
+    /// Sleep from the app, a notification or the Live Activity: the alert stays quiet for 6 hours,
+    /// even if glucose recovers and crosses again. More severe alerts still sound.
+    func sleep(ruleID: UUID) {
+        let demoAhead = demoRunsAhead && !isActive
+        if demoAhead { catchUpDemo() }
+        engine.sleep(ruleID: ruleID, at: Date())
+        alarm.stop()
+        stopBuzzing()
+        saveAlertState(force: true)
+        if demoAhead { scheduleDemoAlertsAhead() }
+        updateSurfaces()
+    }
+
+    /// Wake on Home: ends a Sleep early. An alert still past its threshold sounds at the next reading.
+    func wake(ruleID: UUID) {
+        engine.wake(ruleID: ruleID, at: Date())
         saveAlertState(force: true)
         updateSurfaces()
     }

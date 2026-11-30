@@ -12,6 +12,7 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     /// Low alerts also offer Treating.
     static let lowAlertCategory = "GLUCOSE_ALERT_LOW"
     static let snoozeAction = "SNOOZE"
+    static let sleepAction = "SLEEP"
     static let treatingAction = "TREATING"
     private static let missingDataPrefix = "missing-data-"
     private static let sensorPrefix = "sensor-reminder-"
@@ -25,6 +26,8 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
 
     /// Called when the user taps Snooze on an alert notification, with the time the alert was sent.
     var onSnooze: (@MainActor (UUID, Date?) -> Void)?
+    /// Called when the user taps Sleep 6 h on an alert notification.
+    var onSleep: (@MainActor (UUID) -> Void)?
     /// Called when the user taps Treating on a low alert notification.
     var onTreating: (@MainActor (UUID, Date?) -> Void)?
 
@@ -42,11 +45,14 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         center.delegate = self
         let snooze = UNNotificationAction(identifier: Self.snoozeAction, title: "Snooze", options: [],
                                           icon: UNNotificationActionIcon(systemImageName: "bell.slash"))
+        // Sleep: quiet for 6 hours, even if glucose recovers and crosses again.
+        let sleep = UNNotificationAction(identifier: Self.sleepAction, title: "Sleep 6 h", options: [],
+                                         icon: UNNotificationActionIcon(systemImageName: "moon.zzz.fill"))
         let treating = UNNotificationAction(identifier: Self.treatingAction, title: "Treating", options: [],
                                             icon: UNNotificationActionIcon(systemImageName: "drop.fill"))
         center.setNotificationCategories([
-            UNNotificationCategory(identifier: Self.alertCategory, actions: [snooze], intentIdentifiers: [], options: []),
-            UNNotificationCategory(identifier: Self.lowAlertCategory, actions: [treating, snooze], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: Self.alertCategory, actions: [snooze, sleep], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: Self.lowAlertCategory, actions: [treating, snooze, sleep], intentIdentifiers: [], options: []),
         ])
     }
 
@@ -327,6 +333,7 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
             Task { @MainActor in
                 switch action {
                 case Self.snoozeAction: self.onSnooze?(id, sentAt)
+                case Self.sleepAction: self.onSleep?(id)
                 case Self.treatingAction: self.onTreating?(id, sentAt)
                 default: break
                 }

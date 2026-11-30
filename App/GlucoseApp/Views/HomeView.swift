@@ -292,6 +292,44 @@ struct SensorSummaryRow: View {
     }
 }
 
+/// Snooze and Sleep 6 h for an alert that is sounding; "Snoozed until …" with Sleep once snoozed;
+/// "Asleep until …" with Wake once asleep.
+struct AlertRowActions: View {
+    @Environment(AppModel.self) private var model
+    let ruleID: UUID
+    let status: AppModel.AlertStatus
+
+    var body: some View {
+        if let until = status.asleepUntil {
+            VStack(alignment: .trailing, spacing: 2) {
+                Label("Asleep until \(until.formatted(date: .omitted, time: .shortened))", systemImage: "moon.zzz.fill")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Button("Wake") { model.wake(ruleID: ruleID) }
+                    .font(.caption)
+                    .buttonStyle(.borderless)
+            }
+        } else if let until = status.snoozedUntil {
+            VStack(alignment: .trailing, spacing: 2) {
+                Text("Snoozed until \(until.formatted(date: .omitted, time: .shortened))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Button("Sleep 6 h") { model.sleep(ruleID: ruleID) }
+                    .font(.caption)
+                    .buttonStyle(.borderless)
+            }
+        } else {
+            HStack(spacing: 6) {
+                Button("Snooze") { model.acknowledge(ruleID: ruleID) }
+                Button("Sleep 6 h") { model.sleep(ruleID: ruleID) }
+                    .tint(.indigo)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
+    }
+}
+
 struct RecentAlertsList: View {
     @Environment(AppModel.self) private var model
 
@@ -304,37 +342,35 @@ struct RecentAlertsList: View {
             let events = Array(model.recentEvents.prefix(10))
             ForEach(Array(events.enumerated()), id: \.offset) { index, event in
                 // Snooze only on the newest row of an alert that is sounding now: on an old row it
-                // would silence the next episode. A snooze still running shows with End snooze.
+                // would silence the next episode.
                 let isNewestOfRule = !events.prefix(index).contains { $0.ruleID == event.ruleID }
-                HStack {
-                    Image(systemName: event.direction == .low ? "arrow.down.circle.fill" : "arrow.up.circle.fill")
-                        .foregroundStyle(event.direction == .low ? .red : .orange)
-                    VStack(alignment: .leading) {
-                        Text("\(event.ruleName): \(model.unit.formatReading(mgdL: event.valueMgdL, includeSymbol: true))")
-                        // An alert from another day says which day, so it isn't read as tonight's.
-                        Text(Calendar.current.isDateInToday(event.date)
-                             ? event.date.formatted(date: .omitted, time: .shortened)
-                             : event.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if isNewestOfRule, let status = model.soundingAlerts[event.ruleID] {
-                        if let until = status.snoozedUntil {
-                            VStack(alignment: .trailing, spacing: 2) {
-                                Text("Snoozed until \(until.formatted(date: .omitted, time: .shortened))")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                Button("End snooze") { model.endSnooze(ruleID: event.ruleID) }
-                                    .font(.caption)
-                                    .buttonStyle(.borderless)
-                            }
-                        } else {
-                            Button("Snooze") { model.acknowledge(ruleID: event.ruleID) }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                        }
-                    }
-                }
+                AlertEventRow(event: event, status: isNewestOfRule ? model.soundingAlerts[event.ruleID] : nil)
+            }
+        }
+    }
+}
+
+/// One alert on Home, with Snooze and Sleep while it's sounding.
+struct AlertEventRow: View {
+    @Environment(AppModel.self) private var model
+    let event: AlertEvent
+    let status: AppModel.AlertStatus?
+
+    var body: some View {
+        HStack {
+            Image(systemName: event.direction == .low ? "arrow.down.circle.fill" : "arrow.up.circle.fill")
+                .foregroundStyle(event.direction == .low ? .red : .orange)
+            VStack(alignment: .leading) {
+                Text("\(event.ruleName): \(model.unit.formatReading(mgdL: event.valueMgdL, includeSymbol: true))")
+                // An alert from another day says which day, so it isn't read as tonight's.
+                Text(Calendar.current.isDateInToday(event.date)
+                     ? event.date.formatted(date: .omitted, time: .shortened)
+                     : event.date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if let status {
+                AlertRowActions(ruleID: event.ruleID, status: status)
             }
         }
     }

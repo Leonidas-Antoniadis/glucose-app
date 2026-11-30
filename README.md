@@ -50,9 +50,9 @@ Captured automatically in the iOS Simulator by the iOS build, using the demo sen
 | Values | Fingerstick calibration of the raw signal (Abbott's algorithm isn't public), mg/dL and mmol/L |
 | Calibration advice | As you type a blood glucose value: calibrate now, no need, check again, wait or test again, and why, following the calibration guide. It weighs the trend (the sensor trails blood by 5–10 minutes), fast insulin and food in the 2 hours before and insulin still working (from what you log), low treatments and exercise, signal jumps, the sensor's age (a warning in its first 12–24 hours, when only a first calibration or one far off is worth it), how far the sensor is from the meter (calibrate when more than 20 mg/dL or 20 % off; at 15–20 % only if your last check was off the same way), the second level the slope needs, and your recent checks, and shows what calibrating would change. On Home, the uncalibrated banner says when the moment is right |
 | Accuracy | MARD with its 95% range, within 15/15 and 20/20, bias, a consensus (Parkes) error grid, where the sensor is weaker (range, sensor day, rate of change, fast insulin working, after food), the LibreLink value typed with a fingerstick compared on the same checks, CSV export. Every check counts, as in Abbott's studies; next to it, the MARD at steady times (no fast insulin or food in the 2 hours before, no exercise in the last hour, glucose steady) shows how good the calibration is without the sensor's delay |
-| Alerts | Up to 5 low + 5 high rules at any value from 40 to 400 mg/dL: silent / tune / voice, sound through Silent mode and Focus, repeat, snooze up to 12 h (optionally kept through recoveries), schedule, confirmation delay, re-arm margin. Only the most severe crossed rule sounds |
+| Alerts | Up to 5 low + 5 high rules at any value from 40 to 400 mg/dL: silent / tune / voice, sound through Silent mode and Focus, repeat, snooze, schedule, confirmation delay, re-arm margin. Only the most severe crossed rule sounds |
 | Trend alerts | "Low soon" (20-minute projection), falling fast, rising fast |
-| Lock Screen alert | Notifications like "Lower · 64 mg/dL ↘ · −9 in 15 min. Below 70 since 3:01 AM." with a 2-hour chart; during an alert the Live Activity turns red (low) or orange (high) with Snooze and Treating buttons that work without opening the app |
+| Lock Screen alert | Notifications like "Lower · 64 mg/dL ↘ · −9 in 15 min. Below 70 since 3:01 AM." with a 2-hour chart; during an alert the Live Activity turns red (low) or orange (high) with Snooze, Sleep 6 h and Treating buttons that work without opening the app |
 | Bedtime check | From an hour before bedtime, "Ready for tonight?" lists what could keep an alarm from sounding (volume, battery, Bluetooth, no-data alert, Silent mode, sensor or app build ending overnight) and how to fix it; a notification at bedtime if something needs fixing or no readings arrive |
 | Other alerts | Missing data (scheduled ahead, fires even if the app is killed), sensor ending, Bluetooth off, low phone battery, app build expiring |
 | Sounds | Separate low and high alarms (including ultra loud, high-pitched ones), chime, pulse, 9 voice clips, import your own tunes |
@@ -135,7 +135,9 @@ The protocol follows community reverse-engineering (DiaBLE, LibreTransmitter). T
 
 - When several rules are crossed at once, only the **most severe** sounds; the rest are marked as handled.
 - A rule fires once per crossing, repeats until acknowledged (or up to its max), and re-arms after recovery plus margin.
-- **Snooze** lasts 5 min to 12 h, set per alert (an urgent low, at or below 60 mg/dL: up to 4 h). Re-arming normally ends a snooze, so the next crossing alerts again. Turn on **Don't re-arm while snoozed** to keep the snooze running when glucose recovers and crosses again, e.g. a 7 h snooze on a 160 mg/dL high for the night. Urgent lows always re-arm. A more severe alert that sounds ends the lighter alert's snooze; snoozing it snoozes both again. Home shows *Snoozed until …* with **End snooze**.
+- Every alert has two buttons, on the notification, the Lock Screen card and Home:
+  - **Snooze** quiets it for its snooze time (set per alert). It ends early if glucose recovers, so the next crossing alerts again.
+  - **Sleep 6 h** quiets it for 6 hours whatever glucose does: no reminders, and no new alert if it recovers and crosses again. Lighter alerts sounding in the same direction sleep with it; a more severe one (e.g. the urgent low while the 75 sleeps) still sounds. It isn't a setting: it's your call each time. Home shows *Asleep until …* with **Wake** to end it early.
 - The app warns before you remove or turn off your last alert at or below 60 mg/dL.
 - Every decision is written to a decision log (Settings → Diagnostics).
 - Every alert, including trend alerts and the missing-data alert, has a **Send test alert** button that sends it with its real sound (the app's own alarm plays for 8 seconds in a test, 30 in a real alert).
@@ -144,7 +146,7 @@ The protocol follows community reverse-engineering (DiaBLE, LibreTransmitter). T
 
 Turn on **Sound through Silent mode and Focus** for an alert (Alerts → tap the alert). Then:
 
-1. **Silent switch:** the app plays the alarm itself, which iOS doesn't mute. Keep **Run in background** on (Settings → Battery) and the sensor connected. It plays at your **media volume**, so keep that turned up. It stops when you open the app, tap Snooze, or after 30 seconds.
+1. **Silent switch:** the app plays the alarm itself, which iOS doesn't mute. Keep **Run in background** on (Settings → Battery) and the sensor connected. It plays at your **media volume**, so keep that turned up. It stops when you open the app, tap Snooze or Sleep, or after 30 seconds.
 2. **Focus:** on the iPhone, open **Settings → Notifications → Glucose** and turn on **Time Sensitive Notifications**. The "Open Settings" button on the home screen's Critical alerts card goes straight there.
    - If a Focus still hides the alerts, open **Settings → Focus → (each Focus) → Apps** and add **Glucose**.
 

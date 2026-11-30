@@ -38,9 +38,8 @@ public struct AlertEvent: Hashable, Sendable {
 ///   crossed at the same time are marked as handled, so you get one alarm, not three. Once the
 ///   more severe rule stops, a covered rule reminds on its own repeat interval.
 /// - A rule fires once per crossing, repeats per its settings until acknowledged, and re-arms
-///   only after the value recovers past threshold + margin. Re-arming ends a snooze, unless the
-///   rule keeps its snooze after recovery (never an urgent low).
-/// - A more severe rule that starts sounding ends the snoozes of the lighter rules it covers.
+///   only after the value recovers past threshold + margin.
+/// - Snooze ends when the rule re-arms. Sleep keeps an alert quiet for 6 hours whatever happens.
 /// - A reading that comes long after the previous one starts a new episode, since a recovery
 ///   or a new low inside the gap was never seen.
 /// - Repeats are checked when readings arrive (about every minute). Missing-data alerts are
@@ -56,6 +55,8 @@ public struct AlertEngine: Sendable {
         public var lastNotifiedAt: Date?
         public var repeatCount = 0
         public var snoozedUntil: Date?
+        /// Sleep: quiet until then, even after a recovery and a new crossing.
+        public var asleepUntil: Date?
 
         public init() {}
     }
@@ -63,6 +64,8 @@ public struct AlertEngine: Sendable {
     public struct TrendState: Codable, Hashable, Sendable {
         public var fired = false
         public var snoozedUntil: Date?
+        /// Sleep: quiet until then.
+        public var asleepUntil: Date?
 
         public init() {}
     }
@@ -82,6 +85,8 @@ public struct AlertEngine: Sendable {
     /// Trend alerts need readings spanning at least this long: a slope over three values a
     /// minute apart is mostly noise.
     public static let minimumTrendSpanMinutes: Double = 10
+    /// How long Sleep keeps an alert quiet.
+    public static let sleepMinutes = 6 * 60
 
     public var ruleSet: AlertRuleSet
     /// Follows the phone's current time zone, so schedules use local time after travelling.
@@ -111,19 +116,22 @@ public struct AlertEngine: Sendable {
     }
 
     /// Restores a saved snapshot. State for rules that no longer exist, and episodes older than
-    /// `maxAge` with no snooze still running, are dropped.
+    /// `maxAge` with no snooze or sleep still running, are dropped.
     public mutating func restore(_ snapshot: Snapshot, now: Date, maxAge: TimeInterval = 6 * 3600) {
         let ruleIDs = Set(ruleSet.rules.map(\.id))
         let trendIDs = Set(ruleSet.trendAlerts.map(\.id))
-        func isFresh(_ dates: [Date?], snooze: Date?) -> Bool {
-            if let snooze, snooze > now { return true }
-            return dates.compactMap { $0 }.contains { now.timeIntervalSince($0) < maxAge }
+        func isRunning(_ dates: Date?...) -> Bool {
+            dates.contains { $0.map { $0 > now } ?? false }
+        }
+        func isFresh(_ dates: [Date?]) -> Bool {
+            dates.compactMap { $0 }.contains { now.timeIntervalSince($0) < maxAge }
         }
         states = snapshot.states.filter { id, state in
-            ruleIDs.contains(id) && isFresh([state.crossedSince, state.firedAt, state.lastNotifiedAt], snooze: state.snoozedUntil)
+            ruleIDs.contains(id) && (isRunning(state.snoozedUntil, state.asleepUntil)
+                                     || isFresh([state.crossedSince, state.firedAt, state.lastNotifiedAt]))
         }
         trendStates = snapshot.trendStates.filter { id, state in
-            trendIDs.contains(id) && (state.fired || (state.snoozedUntil.map { $0 > now } ?? false))
+            trendIDs.contains(id) && (state.fired || isRunning(state.snoozedUntil, state.asleepUntil))
         }
         recent = snapshot.recent.filter { now.timeIntervalSince($0.timestamp) <= 30 * 60 }
         log = Array(snapshot.log.suffix(maxLogEntries))
@@ -179,14 +187,13 @@ public struct AlertEngine: Sendable {
                 if state.isCrossed {
                     if state.crossedSince == nil { state.crossedSince = now }
                 } else if rule.hasRecovered(at: value) {
-                    // With "keep snooze after recovery", going back past the threshold stays
-                    // quiet until the snooze runs out.
-                    let held = rule.snoozeHoldsAfterRecovery ? state.snoozedUntil.flatMap { $0 > now ? $0 : nil } : nil
+                    // A Sleep outlasts the recovery: the next crossing stays quiet until it ends.
+                    let asleep = state.asleepUntil.flatMap { $0 > now ? $0 : nil }
                     if state.firedAt != nil {
-                        record(now, "re-armed \(rule.name) at \(show(value))" + (held.map { ", still snoozed until \(timeText($0))" } ?? ""))
+                        record(now, "re-armed \(rule.name) at \(show(value))" + (asleep.map { ", still asleep until \(timeText($0))" } ?? ""))
                     }
                     state = RuleState()
-                    state.snoozedUntil = held
+                    state.asleepUntil = asleep
                     quietNotes[rule.id] = nil
                 }
                 states[rule.id] = state
@@ -215,12 +222,10 @@ public struct AlertEngine: Sendable {
             // once the top rule stops they remind on their own interval unless acknowledged.
             let topSnooze = states[top.id]?.snoozedUntil
             for rule in active.dropFirst() where states[rule.id]?.firedAt == nil {
-                // A snooze kept after a recovery gives way to the more severe rule's.
-                let endsSnooze = states[rule.id]?.snoozedUntil.map { $0 > now } == true && topSnooze.map { $0 > now } != true
                 states[rule.id]?.firedAt = now
                 states[rule.id]?.lastNotifiedAt = now
                 states[rule.id]?.snoozedUntil = topSnooze
-                record(now, "suppressed \(rule.name) (covered by \(top.name)) at \(show(value))" + (endsSnooze ? ", ending its snooze" : ""))
+                record(now, "suppressed \(rule.name) (covered by \(top.name)) at \(show(value))")
             }
 
             // 4. Decide whether the top rule sounds now.
@@ -231,15 +236,10 @@ public struct AlertEngine: Sendable {
                     state.firedAt = now
                     state.repeatCount = 0
                     state.snoozedUntil = nil
-                    // A more severe alert sounding ends the snoozes of the lighter ones, so a long
-                    // night snooze can't hide what follows an urgent low nobody answered.
-                    // Snoozing this alert snoozes them all again.
-                    for covered in active.dropFirst() where states[covered.id]?.snoozedUntil.map({ $0 > now }) == true {
-                        states[covered.id]?.snoozedUntil = nil
-                        record(now, "ended the snooze of \(covered.name): \(top.name) is sounding")
-                    }
+                    state.asleepUntil = nil
                 case .afterSnooze:
                     state.snoozedUntil = nil
+                    state.asleepUntil = nil
                     state.repeatCount = 0
                 case .reminder(let count):
                     state.repeatCount = count
@@ -261,16 +261,18 @@ public struct AlertEngine: Sendable {
     }
 
     /// Forgets crossings, repeat counts and fired trend alerts after a gap in the data. Snoozes
-    /// that are still running are kept.
+    /// and sleeps that are still running are kept.
     private mutating func startNewEpisode(at now: Date, gapMinutes: Double) {
         states = states.mapValues { old in
             var state = RuleState()
             if let until = old.snoozedUntil, until > now { state.snoozedUntil = until }
+            if let until = old.asleepUntil, until > now { state.asleepUntil = until }
             return state
         }
         trendStates = trendStates.mapValues { old in
             var state = TrendState()
             if let until = old.snoozedUntil, until > now { state.snoozedUntil = until }
+            if let until = old.asleepUntil, until > now { state.asleepUntil = until }
             return state
         }
         recent.removeAll { now.timeIntervalSince($0.timestamp) > 30 * 60 }
@@ -303,8 +305,9 @@ public struct AlertEngine: Sendable {
             // redundant. A silent or not-yet-confirmed one doesn't.
             let suppressed = alert.kind.direction == .low && audibleLowActive
             let snoozed = state.snoozedUntil.map { now < $0 } ?? false
+            let asleep = state.asleepUntil.map { now < $0 } ?? false
 
-            if triggered, !state.fired, !suppressed, !snoozed, alert.schedule.isActive(at: now, calendar: calendar) {
+            if triggered, !state.fired, !suppressed, !snoozed, !asleep, alert.schedule.isActive(at: now, calendar: calendar) {
                 state.fired = true
                 events.append(AlertEvent(
                     ruleID: alert.id, ruleName: alert.name, direction: alert.kind.direction, valueMgdL: value, date: now,
@@ -313,7 +316,7 @@ public struct AlertEngine: Sendable {
                 record(now, "fired \(alert.name) at \(show(value)), rate \(rate.map { unit.formatRate(mgdLPerMinute: $0) } ?? "-")")
                 quietNotes[alert.id] = nil
             } else if triggered, !state.fired {
-                let reason = suppressed ? "a low alert is already sounding" : snoozed ? "snoozed" : "outside its schedule"
+                let reason = suppressed ? "a low alert is already sounding" : asleep ? "asleep" : snoozed ? "snoozed" : "outside its schedule"
                 noteQuiet(alert.id, alert.name, reason, at: now)
             }
             trendStates[alert.id] = state
@@ -338,14 +341,13 @@ public struct AlertEngine: Sendable {
         if let rule = ruleSet.rules.first(where: { $0.id == ruleID }) {
             if isFiring(ruleID) {
                 for other in ruleSet.rules(for: rule.direction) where other.isEnabled && isFiring(other.id) {
-                    states[other.id]?.snoozedUntil = date.addingTimeInterval(Double(other.effectiveSnoozeMinutes) * 60)
-                    record(date, "snoozed \(other.name) for \(SnoozeLength.text(minutes: other.effectiveSnoozeMinutes))"
-                           + (other.snoozeHoldsAfterRecovery ? ", even if it recovers" : ""))
+                    states[other.id]?.snoozedUntil = date.addingTimeInterval(Double(other.snoozeMinutes) * 60)
+                    record(date, "snoozed \(other.name)")
                 }
                 return true
             }
-            if states[ruleID] == nil, let eventDate, date.timeIntervalSince(eventDate) < Double(rule.effectiveSnoozeMinutes) * 60 {
-                states[ruleID, default: RuleState()].snoozedUntil = date.addingTimeInterval(Double(rule.effectiveSnoozeMinutes) * 60)
+            if states[ruleID] == nil, let eventDate, date.timeIntervalSince(eventDate) < Double(rule.snoozeMinutes) * 60 {
+                states[ruleID, default: RuleState()].snoozedUntil = date.addingTimeInterval(Double(rule.snoozeMinutes) * 60)
                 record(date, "snoozed \(rule.name) (alert from before a relaunch)")
                 return true
             }
@@ -370,24 +372,55 @@ public struct AlertEngine: Sendable {
         record(date, "snoozed \(ruleID) until \(date)")
     }
 
-    /// When an alert's snooze ends, if one is running.
-    public func snoozedUntil(_ ruleID: UUID, now: Date) -> Date? {
-        let until = states[ruleID]?.snoozedUntil ?? trendStates[ruleID]?.snoozedUntil
+    // MARK: Sleep
+
+    /// Sleep: the alert stays quiet for `sleepMinutes`, even if glucose recovers and crosses again,
+    /// with no reminders. Lighter rules sounding in the same direction sleep with it; a more severe
+    /// rule doesn't, so it still sounds. Unlike Snooze it always applies, on the user's say-so.
+    @discardableResult
+    public mutating func sleep(ruleID: UUID, at date: Date) -> Bool {
+        let until = date.addingTimeInterval(Double(Self.sleepMinutes) * 60)
+        if let rule = ruleSet.rules.first(where: { $0.id == ruleID }) {
+            let lighter = ruleSet.rules(for: rule.direction).filter {
+                $0.isEnabled && $0.id != rule.id && rule.isMoreSevere(than: $0) && isFiring($0.id)
+            }
+            for target in [rule] + lighter {
+                states[target.id, default: RuleState()].asleepUntil = until
+                record(date, "put \(target.name) to sleep until \(timeText(until))")
+            }
+            return true
+        }
+        if let alert = ruleSet.trendAlerts.first(where: { $0.id == ruleID }) {
+            trendStates[ruleID, default: TrendState()].asleepUntil = until
+            record(date, "put \(alert.name) to sleep until \(timeText(until))")
+            return true
+        }
+        return false
+    }
+
+    /// When an alert's Sleep ends, if one is running.
+    public func asleepUntil(_ ruleID: UUID, now: Date) -> Date? {
+        let until = states[ruleID]?.asleepUntil ?? trendStates[ruleID]?.asleepUntil
         return until.flatMap { $0 > now ? $0 : nil }
     }
 
-    /// Ends a snooze early (End snooze). An alert still past its threshold sounds at the next reading.
-    public mutating func endSnooze(ruleID: UUID, at date: Date) {
-        guard snoozedUntil(ruleID, now: date) != nil else { return }
-        if states[ruleID] != nil {
-            // A rule that already alerted in this episode says "Snooze over"; otherwise it's a new alert.
-            let firing = isFiring(ruleID)
-            states[ruleID]?.snoozedUntil = firing ? date : nil
-        } else {
-            trendStates[ruleID]?.snoozedUntil = nil
+    /// Ends a Sleep early, with the lighter rules that went to sleep with it. A rule still past its
+    /// threshold sounds again at the next reading ("Snooze over").
+    public mutating func wake(ruleID: UUID, at date: Date) {
+        guard let until = asleepUntil(ruleID, now: date) else { return }
+        if let rule = ruleSet.rules.first(where: { $0.id == ruleID }) {
+            let together = ruleSet.rules(for: rule.direction).filter {
+                $0.id == rule.id || (rule.isMoreSevere(than: $0) && states[$0.id]?.asleepUntil == until)
+            }
+            for target in together {
+                let firing = isFiring(target.id)
+                states[target.id]?.asleepUntil = firing ? date : nil
+                record(date, "woke \(target.name)")
+            }
+        } else if let alert = ruleSet.trendAlerts.first(where: { $0.id == ruleID }) {
+            trendStates[ruleID]?.asleepUntil = nil
+            record(date, "woke \(alert.name)")
         }
-        let name = ruleSet.rules.first { $0.id == ruleID }?.name ?? ruleSet.trendAlerts.first { $0.id == ruleID }?.name ?? "\(ruleID)"
-        record(date, "snooze of \(name) ended early")
     }
 
     /// Whether an alert is in an episode it already announced: a threshold rule that fired and
@@ -428,11 +461,13 @@ public struct AlertEngine: Sendable {
             state.firedAt = shift(state.firedAt)
             state.lastNotifiedAt = shift(state.lastNotifiedAt)
             state.snoozedUntil = shift(state.snoozedUntil)
+            state.asleepUntil = shift(state.asleepUntil)
             return state
         }
         trendStates = trendStates.mapValues { state in
             var state = state
             state.snoozedUntil = shift(state.snoozedUntil)
+            state.asleepUntil = shift(state.asleepUntil)
             return state
         }
         recent = recent.map { $0.retimed(to: $0.timestamp.addingTimeInterval(interval)) }
@@ -447,9 +482,10 @@ public struct AlertEngine: Sendable {
 
     private func dueKind(for rule: AlertRule, now: Date) -> AlertEvent.Kind? {
         let state = states[rule.id] ?? RuleState()
+        if let until = state.asleepUntil, now < until { return nil }
         if let until = state.snoozedUntil, now < until { return nil }
         guard state.firedAt != nil else { return .initial }
-        if state.snoozedUntil != nil { return .afterSnooze }
+        if state.snoozedUntil != nil || state.asleepUntil != nil { return .afterSnooze }
         guard let last = state.lastNotifiedAt, let interval = rule.repeatIntervalMinutes else { return nil }
         if let max = rule.maxRepeats, state.repeatCount >= max { return nil }
         guard now.timeIntervalSince(last) >= Double(interval) * 60 else { return nil }
@@ -459,6 +495,7 @@ public struct AlertEngine: Sendable {
     /// Why the top rule stays quiet, for the decision log. Nil for the normal wait between repeats.
     private func quietReason(for rule: AlertRule, now: Date) -> String? {
         let state = states[rule.id] ?? RuleState()
+        if let until = state.asleepUntil, now < until { return "asleep" }
         if let until = state.snoozedUntil, now < until { return "snoozed" }
         guard rule.repeatIntervalMinutes != nil else { return "no repeats" }
         if let max = rule.maxRepeats, state.repeatCount >= max { return "repeats used up" }

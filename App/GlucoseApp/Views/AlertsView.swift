@@ -199,28 +199,8 @@ struct RuleRow: View {
         var parts = [SoundCatalog.title(for: rule.sound)]
         if rule.isCritical { parts.append("Critical") }
         if let minutes = rule.repeatIntervalMinutes { parts.append("repeat \(minutes) min") }
-        if rule.snoozeHoldsAfterRecovery { parts.append("snooze \(SnoozeLength.text(minutes: rule.effectiveSnoozeMinutes)), no re-arm") }
         if rule.schedule != .always { parts.append("scheduled") }
         return parts.joined(separator: " · ")
-    }
-}
-
-/// Snooze length: 5-minute steps up to an hour, then 15 and 30, up to `longest`.
-struct SnoozeLengthStepper: View {
-    @Binding var minutes: Int
-    let longest: Int
-
-    var body: some View {
-        let choices = SnoozeLength.choices(upTo: longest)
-        let shown = min(minutes, longest)
-        Stepper(value: Binding {
-            // A length saved off these steps (e.g. 125 min) starts from the step below it.
-            choices.lastIndex { $0 <= shown } ?? 0
-        } set: { index in
-            minutes = choices[min(max(index, 0), choices.count - 1)]
-        }, in: 0...(choices.count - 1)) {
-            Text("Snooze \(SnoozeLength.text(minutes: shown))")
-        }
     }
 }
 
@@ -368,18 +348,8 @@ struct RuleEditorView: View {
                         Text(rule.maxRepeats.map { "Up to \($0) repeats" } ?? "Repeat until acknowledged")
                     }
                 }
-                SnoozeLengthStepper(minutes: $rule.snoozeMinutes, longest: rule.longestSnoozeMinutes)
-                if rule.isUrgentLow {
-                    Text("An urgent low snoozes for at most \(SnoozeLength.text(minutes: AlertRule.longestUrgentLowSnoozeMinutes)) and always alerts again after glucose recovers.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Toggle("Don't re-arm while snoozed", isOn: $rule.keepsSnoozeAfterRecovery)
-                    Text(rule.keepsSnoozeAfterRecovery
-                         ? "The snooze runs its full \(SnoozeLength.text(minutes: rule.effectiveSnoozeMinutes)), even if glucose recovers and crosses \(unit.format(mgdL: rule.thresholdMgdL, includeSymbol: true)) again. A more severe alert still sounds, and ends this snooze."
-                         : "The snooze ends once glucose recovers, so the next crossing alerts again.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                Stepper(value: $rule.snoozeMinutes, in: 5...240, step: 5) {
+                    Text("Snooze \(rule.snoozeMinutes) min")
                 }
                 Stepper(value: $rule.confirmationMinutes, in: 0...60) {
                     Text(rule.confirmationMinutes == 0 ? "Alert immediately" : "Only if past for \(rule.confirmationMinutes) min")
@@ -499,7 +469,9 @@ struct TrendAlertEditorView: View {
                 if alert.isCritical {
                     CriticalAlertsChecklist()
                 }
-                SnoozeLengthStepper(minutes: $alert.snoozeMinutes, longest: AlertRule.longestSnoozeMinutes)
+                Stepper(value: $alert.snoozeMinutes, in: 5...240, step: 5) {
+                    Text("Snooze \(alert.snoozeMinutes) min")
+                }
                 Button("Send test alert", systemImage: "bell.badge") {
                     model.sendTestAlert(for: alert)
                 }
