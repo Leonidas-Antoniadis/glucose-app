@@ -412,6 +412,26 @@ public struct AlertEngine: Sendable {
         return false
     }
 
+    /// Replaces the rules. An alert whose Sleep 6 h switch was turned off wakes, with the lighter
+    /// rules that slept with it. Returns whether any alert woke.
+    @discardableResult
+    public mutating func update(ruleSet newRuleSet: AlertRuleSet, at date: Date) -> Bool {
+        let old = ruleSet
+        ruleSet = newRuleSet
+        let turnedOff = newRuleSet.rules.filter { rule in
+            !rule.allowsSleep && old.rules.first { $0.id == rule.id }?.allowsSleep == true
+        }.map { ($0.id, $0.name) } + newRuleSet.trendAlerts.filter { alert in
+            !alert.allowsSleep && old.trendAlerts.first { $0.id == alert.id }?.allowsSleep == true
+        }.map { ($0.id, $0.name) }
+        var woke = false
+        for (id, name) in turnedOff where asleepUntil(id, now: date) != nil {
+            record(date, "Sleep 6 h turned off for \(name)")
+            wake(ruleID: id, at: date)
+            woke = true
+        }
+        return woke
+    }
+
     /// When an alert's Sleep ends, if one is running.
     public func asleepUntil(_ ruleID: UUID, now: Date) -> Date? {
         let until = states[ruleID]?.asleepUntil ?? trendStates[ruleID]?.asleepUntil

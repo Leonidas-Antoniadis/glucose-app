@@ -13,8 +13,8 @@ extension ActivityAlert {
     var isSnoozed: Bool { (snoozedUntil ?? .distantPast) > Date() }
     var isAsleep: Bool { (asleepUntil ?? .distantPast) > Date() }
     var offersSleep: Bool { allowsSleep == true }
-    /// Snooze and Treating until snoozed, and Sleep (if turned on) until asleep.
-    var hasButtons: Bool { !isAsleep && (!isSnoozed || offersSleep) }
+    /// Snooze and Treating until snoozed, Sleep (if turned on) until asleep, then Wake.
+    var hasButtons: Bool { isAsleep || !isSnoozed || offersSleep }
 }
 
 /// "LOWER · since 3:05 AM", or with "snoozed until 3:35 AM" or "asleep until 9:05 AM".
@@ -34,11 +34,25 @@ struct AlertBannerText: View {
 }
 
 /// Snooze, Sleep 6 h (for an alert with it turned on), and Treating for a low. They run in the app
-/// without opening it. Once snoozed only Sleep is left.
+/// without opening it. Once snoozed only Sleep is left; once asleep, Wake.
 struct AlertButtons: View {
     let alert: ActivityAlert
 
     var body: some View {
+        if alert.isAsleep {
+            Button(intent: WakeAlertIntent(ruleID: alert.ruleID)) {
+                Label("Wake", systemImage: "sun.max.fill")
+                    .frame(maxWidth: .infinity, minHeight: 32)
+                    .background(Color.primary.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+            }
+            .buttonStyle(.plain)
+            .font(.subheadline.weight(.semibold))
+        } else {
+            actions
+        }
+    }
+
+    private var actions: some View {
         HStack(spacing: 8) {
             if !alert.isSnoozed {
                 Button(intent: SnoozeAlertIntent(ruleID: alert.ruleID)) {

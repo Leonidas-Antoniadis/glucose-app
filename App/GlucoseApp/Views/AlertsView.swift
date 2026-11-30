@@ -26,11 +26,17 @@ struct AlertsView: View {
                             NavigationLink {
                                 RuleEditorView(rule: rule)
                             } label: {
-                                RuleRow(rule: rule, unit: model.unit)
+                                RuleRow(rule: rule, unit: model.unit, asleepUntil: model.soundingAlerts[rule.id]?.asleepUntil)
                             }
                             .swipeActions {
                                 Button("Delete", role: .destructive) { requestRemoval(rule) }
                                 Button("Duplicate") { model.updateRules { try $0.duplicate(id: rule.id) } }
+                            }
+                            .swipeActions(edge: .leading) {
+                                if model.soundingAlerts[rule.id]?.asleepUntil != nil {
+                                    Button("Wake") { model.wake(ruleID: rule.id) }
+                                        .tint(.indigo)
+                                }
                             }
                         }
                         if ruleSet.rules(for: direction).count < AlertRuleSet.maxRulesPerDirection {
@@ -56,11 +62,20 @@ struct AlertsView: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(alert.name)
                                     Text(trendDescription(alert)).font(.caption).foregroundStyle(.secondary)
+                                    if let until = model.soundingAlerts[alert.id]?.asleepUntil {
+                                        AsleepLabel(until: until)
+                                    }
                                 }
                                 Spacer()
                                 if !alert.isEnabled {
                                     Image(systemName: "bell.slash").foregroundStyle(.secondary)
                                 }
+                            }
+                        }
+                        .swipeActions(edge: .leading) {
+                            if model.soundingAlerts[alert.id]?.asleepUntil != nil {
+                                Button("Wake") { model.wake(ruleID: alert.id) }
+                                    .tint(.indigo)
                             }
                         }
                     }
@@ -178,12 +193,17 @@ struct AlertsView: View {
 struct RuleRow: View {
     let rule: AlertRule
     let unit: GlucoseUnit
+    /// Set while the alert is asleep (Sleep 6 h).
+    var asleepUntil: Date? = nil
 
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(rule.name).font(.body.weight(.medium))
                 Text(details).font(.caption).foregroundStyle(.secondary)
+                if let asleepUntil {
+                    AsleepLabel(until: asleepUntil)
+                }
             }
             Spacer()
             Text("\(rule.direction == .low ? "<" : ">") \(unit.format(mgdL: rule.thresholdMgdL))")
@@ -212,10 +232,38 @@ struct SleepButtonToggle: View {
     var body: some View {
         Toggle("Sleep 6 h button", isOn: $isOn)
         Text(isOn
-             ? "When this alert sounds, Sleep 6 h is next to Snooze. It keeps this alert quiet for 6 hours, even if glucose recovers and crosses again. More severe alerts still sound."
+             ? "When this alert sounds, Sleep 6 h is next to Snooze. It keeps this alert quiet for 6 hours, even if glucose recovers and crosses again. More severe alerts still sound. Turning this off ends a Sleep that's running."
              : "Off: this alert offers only Snooze.")
             .font(.caption)
             .foregroundStyle(.secondary)
+    }
+}
+
+/// "Asleep until 3:41 PM", under an alert's name in the list.
+struct AsleepLabel: View {
+    let until: Date
+
+    var body: some View {
+        Label("Asleep until \(until.formatted(date: .omitted, time: .shortened))", systemImage: "moon.zzz.fill")
+            .font(.caption)
+            .foregroundStyle(.indigo)
+    }
+}
+
+/// At the top of an asleep alert's settings: until when, and Wake to end it now.
+struct AsleepSection: View {
+    @Environment(AppModel.self) private var model
+    let id: UUID
+
+    var body: some View {
+        if let until = model.soundingAlerts[id]?.asleepUntil {
+            Section {
+                AsleepLabel(until: until)
+                Button("Wake now", systemImage: "sun.max.fill") { model.wake(ruleID: id) }
+            } footer: {
+                Text("Ends the Sleep: the alert sounds again at the next reading if glucose is still past it.")
+            }
+        }
     }
 }
 
@@ -321,6 +369,7 @@ struct RuleEditorView: View {
     var body: some View {
         let unit = model.unit
         Form {
+            AsleepSection(id: rule.id)
             Section {
                 TextField("Name", text: $rule.name)
                 Toggle("On", isOn: $rule.isEnabled)
@@ -458,6 +507,7 @@ struct TrendAlertEditorView: View {
     var body: some View {
         let unit = model.unit
         Form {
+            AsleepSection(id: alert.id)
             Section {
                 Toggle("On", isOn: $alert.isEnabled)
                 switch alert.kind {

@@ -492,9 +492,14 @@ final class AppModel {
         extras.hidesValue = settings.hideValuesOnLockScreen
         // The most severe threshold rule still sounding, lows first, read from the alert engine
         // (saved across relaunches) rather than the in-memory list of recent alerts. A trend
-        // alert has no "since", so it doesn't get the banner.
+        // alert has no "since", so it doesn't get the banner. A rule asleep and past its threshold
+        // again counts too, so the card says it's asleep and offers Wake.
+        let now = Date()
         let sounding = settings.ruleSet.rules
-            .filter { $0.isEnabled && engine.isFiring($0.id) }
+            .filter { rule in
+                rule.isEnabled && (engine.isFiring(rule.id)
+                    || (engine.states[rule.id]?.isCrossed == true && engine.asleepUntil(rule.id, now: now) != nil))
+            }
             .sorted { $0.direction != $1.direction ? $0.direction == .low : $0.isMoreSevere(than: $1) }
         if let rule = sounding.first, let state = engine.states[rule.id] {
             extras.alert = ActivityAlert(name: rule.name, ruleID: rule.id.uuidString, isLow: rule.direction == .low,
@@ -529,9 +534,15 @@ final class AppModel {
     /// Snooze or Treating from a notification or the Live Activity. Treating also logs it, so
     /// the logbook shows when the low was treated.
     func handleLockScreenAction(_ action: AlertIntentAction, ruleID: UUID, eventDate: Date? = nil) {
-        if action == .sleep {
+        switch action {
+        case .sleep:
             sleep(ruleID: ruleID)
             return
+        case .wake:
+            wake(ruleID: ruleID)
+            return
+        case .snooze, .treating:
+            break
         }
         // Once per few minutes: Treating tapped on the notification and on the card is one treatment.
         let recentlyLogged = logbook.contains {
@@ -739,6 +750,16 @@ final class AppModel {
         updateSurfaces()
     }
 
+    /// Screenshots only: turns on Sleep 6 h for the first high alert and puts it to sleep, to show
+    /// an asleep alert in the Alerts tab.
+    func sleepFirstHighAlertForScreenshot() {
+        guard ScreenshotMode.isActive, var rule = settings.ruleSet.rules(for: .high).first else { return }
+        rule.allowsSleep = true
+        updateRules { try $0.update(rule) }
+        settingsChanged()
+        sleep(ruleID: rule.id)
+    }
+
     /// Wake on Home: ends a Sleep early. An alert still past its threshold sounds at the next reading.
     func wake(ruleID: UUID) {
         engine.wake(ruleID: ruleID, at: Date())
@@ -825,7 +846,11 @@ final class AppModel {
             lastError = "Couldn't save settings: \(error.localizedDescription)"
         }
         if old.ruleSet != settings.ruleSet {
-            engine.ruleSet = settings.ruleSet
+            // Turning an alert's Sleep 6 h switch off also ends its Sleep.
+            if engine.update(ruleSet: settings.ruleSet, at: Date()) {
+                saveAlertState(force: true)
+                updateSurfaces()
+            }
         }
         engine.unit = settings.unit
         // The queued "No glucose data" alerts follow the new settings right away, also while no

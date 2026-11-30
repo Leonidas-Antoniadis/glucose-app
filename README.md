@@ -137,7 +137,8 @@ The protocol follows community reverse-engineering (DiaBLE, LibreTransmitter). T
 - A rule fires once per crossing, repeats until acknowledged (or up to its max), and re-arms after recovery plus margin.
 - On the notification, the Lock Screen card and Home, a sounding alert offers:
   - **Snooze**: quiet for its snooze time (set per alert). It ends early if glucose recovers, so the next crossing alerts again.
-  - **Sleep 6 h**, only for an alert with **Sleep 6 h button** turned on (Alerts → the alert → Timing; off by default): quiet for 6 hours whatever glucose does, with no reminders and no new alert if it recovers and crosses again. Lighter alerts sounding in the same direction sleep with it; a more severe one (e.g. the urgent low while the 75 sleeps) still sounds unless it has Sleep too and you tap it. Home shows *Asleep until …* with **Wake** to end it early.
+  - **Sleep 6 h**, only for an alert with **Sleep 6 h button** turned on (Alerts → the alert → Timing; off by default): quiet for 6 hours whatever glucose does, with no reminders and no new alert if it recovers and crosses again. Lighter alerts sounding in the same direction sleep with it; a more severe one (e.g. the urgent low while the 75 sleeps) still sounds unless it has Sleep too and you tap it.
+  - **Wake** ends a Sleep early: on Home (*Asleep until …*), on the Lock Screen card while glucose is still past the line, in Alerts (swipe right on the alert, or **Wake now** at the top of its settings), or by turning its **Sleep 6 h button** off. If glucose is still past the line, the alert sounds again at the next reading.
 - The app warns before you remove or turn off your last alert at or below 60 mg/dL.
 - Every decision is written to a decision log (Settings → Diagnostics).
 - Every alert, including trend alerts and the missing-data alert, has a **Send test alert** button that sends it with its real sound (the app's own alarm plays for 8 seconds in a test, 30 in a real alert).

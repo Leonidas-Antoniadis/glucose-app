@@ -6,6 +6,8 @@ enum AlertIntentAction: String {
     case snooze
     /// Quiet for 6 hours, even if glucose recovers and crosses again.
     case sleep
+    /// Ends a Sleep early.
+    case wake
     /// Snooze, and log that a low is being treated.
     case treating
 }
@@ -74,6 +76,27 @@ struct SleepAlertIntent: LiveActivityIntent {
     func perform() async throws -> some IntentResult {
         if let id = UUID(uuidString: ruleID) {
             await AlertIntentBridge.shared.receive(.sleep, ruleID: id)
+        }
+        return .result()
+    }
+}
+
+/// The Live Activity's Wake button: ends a Sleep early.
+struct WakeAlertIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Wake glucose alert"
+
+    @Parameter(title: "Alert")
+    var ruleID: String
+
+    init() {}
+
+    init(ruleID: String) {
+        self.ruleID = ruleID
+    }
+
+    func perform() async throws -> some IntentResult {
+        if let id = UUID(uuidString: ruleID) {
+            await AlertIntentBridge.shared.receive(.wake, ruleID: id)
         }
         return .result()
     }
