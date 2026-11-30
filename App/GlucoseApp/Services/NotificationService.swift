@@ -11,6 +11,9 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     static let alertCategory = "GLUCOSE_ALERT"
     /// Low alerts also offer Treating.
     static let lowAlertCategory = "GLUCOSE_ALERT_LOW"
+    /// The same with Sleep 6 h, for alerts that have it turned on.
+    static let sleepAlertCategory = "GLUCOSE_ALERT_SLEEP"
+    static let sleepLowAlertCategory = "GLUCOSE_ALERT_LOW_SLEEP"
     static let snoozeAction = "SNOOZE"
     static let sleepAction = "SLEEP"
     static let treatingAction = "TREATING"
@@ -51,8 +54,10 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         let treating = UNNotificationAction(identifier: Self.treatingAction, title: "Treating", options: [],
                                             icon: UNNotificationActionIcon(systemImageName: "drop.fill"))
         center.setNotificationCategories([
-            UNNotificationCategory(identifier: Self.alertCategory, actions: [snooze, sleep], intentIdentifiers: [], options: []),
-            UNNotificationCategory(identifier: Self.lowAlertCategory, actions: [treating, snooze, sleep], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: Self.alertCategory, actions: [snooze], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: Self.lowAlertCategory, actions: [treating, snooze], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: Self.sleepAlertCategory, actions: [snooze, sleep], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: Self.sleepLowAlertCategory, actions: [treating, snooze, sleep], intentIdentifiers: [], options: []),
         ])
     }
 
@@ -180,7 +185,11 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         case .reminder(let count): content.body = "Still \(value) (reminder \(count))"
         case .afterSnooze: content.body = "Still \(value) after snooze"
         }
-        content.categoryIdentifier = event.direction == .low ? Self.lowAlertCategory : Self.alertCategory
+        if event.allowsSleep {
+            content.categoryIdentifier = event.direction == .low ? Self.sleepLowAlertCategory : Self.sleepAlertCategory
+        } else {
+            content.categoryIdentifier = event.direction == .low ? Self.lowAlertCategory : Self.alertCategory
+        }
         content.userInfo = ["ruleID": event.ruleID.uuidString]
         content.threadIdentifier = event.direction.rawValue
         let critical = event.isCritical && criticalAllowed

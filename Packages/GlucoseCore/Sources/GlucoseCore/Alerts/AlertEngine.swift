@@ -17,9 +17,11 @@ public struct AlertEvent: Hashable, Sendable {
     public let isCritical: Bool
     public let criticalVolume: Double
     public let kind: Kind
+    /// The alert offers Sleep 6 h next to Snooze (turned on in its settings).
+    public let allowsSleep: Bool
 
     public init(ruleID: UUID, ruleName: String, direction: AlertDirection, valueMgdL: Double, date: Date,
-                sound: SoundStyle, isCritical: Bool, criticalVolume: Double, kind: Kind) {
+                sound: SoundStyle, isCritical: Bool, criticalVolume: Double, kind: Kind, allowsSleep: Bool = false) {
         self.ruleID = ruleID
         self.ruleName = ruleName
         self.direction = direction
@@ -29,6 +31,7 @@ public struct AlertEvent: Hashable, Sendable {
         self.isCritical = isCritical
         self.criticalVolume = criticalVolume
         self.kind = kind
+        self.allowsSleep = allowsSleep
     }
 }
 
@@ -248,7 +251,8 @@ public struct AlertEngine: Sendable {
                 states[top.id] = state
                 events.append(AlertEvent(
                     ruleID: top.id, ruleName: top.name, direction: direction, valueMgdL: value, date: now,
-                    sound: top.sound, isCritical: top.isCritical, criticalVolume: top.criticalVolume, kind: kind
+                    sound: top.sound, isCritical: top.isCritical, criticalVolume: top.criticalVolume, kind: kind,
+                    allowsSleep: top.allowsSleep
                 ))
                 record(now, "fired \(top.name) (\(kind)) at \(show(value))")
                 quietNotes[top.id] = nil
@@ -311,7 +315,8 @@ public struct AlertEngine: Sendable {
                 state.fired = true
                 events.append(AlertEvent(
                     ruleID: alert.id, ruleName: alert.name, direction: alert.kind.direction, valueMgdL: value, date: now,
-                    sound: alert.sound, isCritical: alert.isCritical, criticalVolume: 1, kind: .initial
+                    sound: alert.sound, isCritical: alert.isCritical, criticalVolume: 1, kind: .initial,
+                    allowsSleep: alert.allowsSleep
                 ))
                 record(now, "fired \(alert.name) at \(show(value)), rate \(rate.map { unit.formatRate(mgdLPerMinute: $0) } ?? "-")")
                 quietNotes[alert.id] = nil
@@ -375,12 +380,17 @@ public struct AlertEngine: Sendable {
     // MARK: Sleep
 
     /// Sleep: the alert stays quiet for `sleepMinutes`, even if glucose recovers and crosses again,
-    /// with no reminders. Lighter rules sounding in the same direction sleep with it; a more severe
-    /// rule doesn't, so it still sounds. Unlike Snooze it always applies, on the user's say-so.
+    /// with no reminders. Only for an alert with Sleep turned on in its settings (`allowsSleep`).
+    /// Lighter rules sounding in the same direction sleep with it; a more severe rule doesn't, so
+    /// it still sounds. Unlike Snooze it applies whether or not the alert is sounding.
     @discardableResult
     public mutating func sleep(ruleID: UUID, at date: Date) -> Bool {
         let until = date.addingTimeInterval(Double(Self.sleepMinutes) * 60)
         if let rule = ruleSet.rules.first(where: { $0.id == ruleID }) {
+            guard rule.allowsSleep else {
+                record(date, "ignored sleep for \(rule.name): Sleep is off for it")
+                return false
+            }
             let lighter = ruleSet.rules(for: rule.direction).filter {
                 $0.isEnabled && $0.id != rule.id && rule.isMoreSevere(than: $0) && isFiring($0.id)
             }
@@ -391,6 +401,10 @@ public struct AlertEngine: Sendable {
             return true
         }
         if let alert = ruleSet.trendAlerts.first(where: { $0.id == ruleID }) {
+            guard alert.allowsSleep else {
+                record(date, "ignored sleep for \(alert.name): Sleep is off for it")
+                return false
+            }
             trendStates[ruleID, default: TrendState()].asleepUntil = until
             record(date, "put \(alert.name) to sleep until \(timeText(until))")
             return true

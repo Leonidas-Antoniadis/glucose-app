@@ -154,6 +154,8 @@ struct ActivityAlert: Codable, Hashable {
     var snoozedUntil: Date?
     /// Sleep: quiet for 6 hours.
     var asleepUntil: Date?
+    /// The alert has Sleep 6 h turned on, so the card offers it.
+    var allowsSleep: Bool?
 }
 
 struct GlucoseActivityAttributes: ActivityAttributes {

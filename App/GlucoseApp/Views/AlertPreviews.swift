@@ -20,14 +20,16 @@ private enum PreviewClock {
     }
 }
 
-/// The Lock Screen with a low alert sounding (Snooze, Sleep 6 h, Treating), a high alert
-/// sounding (Snooze, Sleep 6 h), and a high alert asleep.
+/// The Lock Screen with alerts that have Sleep turned on: a low sounding (Snooze, Sleep 6 h,
+/// Treating), a high sounding (Snooze, Sleep 6 h), and a high asleep.
 struct LockScreenAlertPreview: View {
     var body: some View {
-        let lowAlert = ActivityAlert(name: "Low", ruleID: UUID().uuidString, isLow: true, since: PreviewClock.at(minutes: -6))
-        let highAlert = ActivityAlert(name: "High", ruleID: UUID().uuidString, isLow: false, since: PreviewClock.at(minutes: -24))
+        let lowAlert = ActivityAlert(name: "Low", ruleID: UUID().uuidString, isLow: true, since: PreviewClock.at(minutes: -6),
+                                     allowsSleep: true)
+        let highAlert = ActivityAlert(name: "High", ruleID: UUID().uuidString, isLow: false, since: PreviewClock.at(minutes: -24),
+                                      allowsSleep: true)
         let asleepAlert = ActivityAlert(name: "High", ruleID: UUID().uuidString, isLow: false, since: PreviewClock.at(minutes: -24),
-                                        asleepUntil: PreviewClock.later(minutes: 6 * 60))
+                                        asleepUntil: PreviewClock.later(minutes: 6 * 60), allowsSleep: true)
         ZStack {
             LinearGradient(colors: [Color(red: 0.08, green: 0.10, blue: 0.25), Color(red: 0.30, green: 0.16, blue: 0.40)],
                            startPoint: .top, endPoint: .bottom)
@@ -59,7 +61,8 @@ struct LockScreenAlertPreview: View {
     }
 }
 
-/// Home's Recent alerts with one alert sounding, one snoozed and one asleep.
+/// Home's Recent alerts: one sounding, one snoozed and one asleep, all with Sleep turned on, and
+/// one sounding without it (Snooze only).
 struct HomeAlertPreview: View {
     var body: some View {
         ScrollView {
@@ -70,7 +73,8 @@ struct HomeAlertPreview: View {
                               status: AppModel.AlertStatus(snoozedUntil: PreviewClock.later(minutes: 6)))
                 AlertEventRow(event: event("Higher", .high, 224, minutes: -95),
                               status: AppModel.AlertStatus(asleepUntil: PreviewClock.later(minutes: 265)))
-                Text("Snooze ends early if glucose recovers. Sleep 6 h keeps that alert quiet for 6 hours whatever glucose does; a more severe alert still sounds.")
+                AlertEventRow(event: event("Urgent low", .low, 54, minutes: -300, allowsSleep: false), status: AppModel.AlertStatus())
+                Text("Sleep 6 h shows only for alerts with it turned on (Alerts → the alert → Sleep 6 h button). It keeps that alert quiet for 6 hours whatever glucose does; a more severe alert still sounds. Snooze is unchanged.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.top, 4)
@@ -80,8 +84,9 @@ struct HomeAlertPreview: View {
         .navigationTitle("Glucose")
     }
 
-    private func event(_ name: String, _ direction: AlertDirection, _ mgdL: Double, minutes: Double) -> AlertEvent {
+    private func event(_ name: String, _ direction: AlertDirection, _ mgdL: Double, minutes: Double,
+                       allowsSleep: Bool = true) -> AlertEvent {
         AlertEvent(ruleID: UUID(), ruleName: name, direction: direction, valueMgdL: mgdL, date: PreviewClock.at(minutes: minutes),
-                   sound: .silent, isCritical: false, criticalVolume: 1, kind: .initial)
+                   sound: .silent, isCritical: false, criticalVolume: 1, kind: .initial, allowsSleep: allowsSleep)
     }
 }

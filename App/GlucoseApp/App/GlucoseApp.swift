@@ -1,4 +1,5 @@
 import SwiftUI
+import GlucoseCore
 
 @main
 struct GlucoseApp: App {
@@ -50,7 +51,7 @@ enum ScreenshotMode {
     static let showsOnboarding = arguments.contains("-onboarding")
 
     /// `-screen NAME` opens a single screen (sensor, raw, packet, nfc, history, rule, add, battery, accuracy, guide, wear,
-    /// bedtime, fingerstick, lockalert, homealert).
+    /// bedtime, fingerstick, rulesleep, lockalert, homealert).
     static var screen: String? {
         guard isActive, let index = arguments.firstIndex(of: "-screen"), index + 1 < arguments.count else { return nil }
         return arguments[index + 1]
@@ -110,6 +111,12 @@ struct ScreenshotScreen: View {
     @Environment(SensorConnection.self) private var sensor
     let name: String
 
+    private static func withSleep(_ rule: AlertRule) -> AlertRule {
+        var copy = rule
+        copy.allowsSleep = true
+        return copy
+    }
+
     var body: some View {
         NavigationStack {
             switch name {
@@ -165,6 +172,11 @@ struct ScreenshotScreen: View {
                     SignalSections()
                 }
                 .navigationTitle("Sensor")
+            case "rulesleep":
+                // The editor with Sleep 6 h turned on, as for a 75 low.
+                if let rule = model.settings.ruleSet.rules.first(where: { $0.name == "Lower" }) ?? model.settings.ruleSet.rules.first {
+                    RuleEditorView(rule: Self.withSleep(rule))
+                }
             case "lockalert":
                 LockScreenAlertPreview()
             case "homealert":

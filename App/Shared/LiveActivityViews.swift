@@ -12,6 +12,9 @@ enum WidgetColors {
 extension ActivityAlert {
     var isSnoozed: Bool { (snoozedUntil ?? .distantPast) > Date() }
     var isAsleep: Bool { (asleepUntil ?? .distantPast) > Date() }
+    var offersSleep: Bool { allowsSleep == true }
+    /// Snooze and Treating until snoozed, and Sleep (if turned on) until asleep.
+    var hasButtons: Bool { !isAsleep && (!isSnoozed || offersSleep) }
 }
 
 /// "LOWER · since 3:05 AM", or with "snoozed until 3:35 AM" or "asleep until 9:05 AM".
@@ -30,8 +33,8 @@ struct AlertBannerText: View {
     }
 }
 
-/// Snooze, Sleep 6 h, and Treating for a low. They run in the app without opening it. Once
-/// snoozed only Sleep is left, and an alert that is asleep shows none.
+/// Snooze, Sleep 6 h (for an alert with it turned on), and Treating for a low. They run in the app
+/// without opening it. Once snoozed only Sleep is left.
 struct AlertButtons: View {
     let alert: ActivityAlert
 
@@ -45,12 +48,14 @@ struct AlertButtons: View {
                 }
                 .buttonStyle(.plain)
             }
-            Button(intent: SleepAlertIntent(ruleID: alert.ruleID)) {
-                Label("Sleep 6 h", systemImage: "moon.zzz.fill")
-                    .frame(maxWidth: .infinity, minHeight: 32)
-                    .background(Color.indigo.opacity(0.25), in: RoundedRectangle(cornerRadius: 12))
+            if alert.offersSleep {
+                Button(intent: SleepAlertIntent(ruleID: alert.ruleID)) {
+                    Label("Sleep 6 h", systemImage: "moon.zzz.fill")
+                        .frame(maxWidth: .infinity, minHeight: 32)
+                        .background(Color.indigo.opacity(0.25), in: RoundedRectangle(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
             if alert.isLow, !alert.isSnoozed {
                 Button(intent: TreatingLowIntent(ruleID: alert.ruleID)) {
                     Label("Treating", systemImage: "drop.fill")
@@ -68,7 +73,7 @@ struct AlertButtons: View {
 }
 
 /// The Lock Screen card. During an alert it gets a red (low) or orange (high) banner with the
-/// rule name and since when, the last hour's shape, and Snooze, Sleep and Treating.
+/// rule name and since when, the last hour's shape, and Snooze, Sleep (if turned on) and Treating.
 struct LiveActivityLockScreenView: View {
     let state: GlucoseActivityAttributes.ContentState
     let isStale: Bool
@@ -122,7 +127,7 @@ struct LiveActivityLockScreenView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .padding(.horizontal, 16)
-            if let alert, !alert.isAsleep {
+            if let alert, alert.hasButtons {
                 AlertButtons(alert: alert)
                     .padding(.horizontal, 16)
                     .padding(.top, 8)

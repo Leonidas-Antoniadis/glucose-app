@@ -292,12 +292,13 @@ struct SensorSummaryRow: View {
     }
 }
 
-/// Snooze and Sleep 6 h for an alert that is sounding; "Snoozed until …" with Sleep once snoozed;
-/// "Asleep until …" with Wake once asleep.
+/// Snooze, and Sleep 6 h if turned on for the alert, while it's sounding; "Snoozed until …" (with
+/// Sleep) once snoozed; "Asleep until …" with Wake once asleep.
 struct AlertRowActions: View {
     @Environment(AppModel.self) private var model
     let ruleID: UUID
     let status: AppModel.AlertStatus
+    let allowsSleep: Bool
 
     var body: some View {
         if let until = status.asleepUntil {
@@ -314,15 +315,19 @@ struct AlertRowActions: View {
                 Text("Snoozed until \(until.formatted(date: .omitted, time: .shortened))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Button("Sleep 6 h") { model.sleep(ruleID: ruleID) }
-                    .font(.caption)
-                    .buttonStyle(.borderless)
+                if allowsSleep {
+                    Button("Sleep 6 h") { model.sleep(ruleID: ruleID) }
+                        .font(.caption)
+                        .buttonStyle(.borderless)
+                }
             }
         } else {
             HStack(spacing: 6) {
                 Button("Snooze") { model.acknowledge(ruleID: ruleID) }
-                Button("Sleep 6 h") { model.sleep(ruleID: ruleID) }
-                    .tint(.indigo)
+                if allowsSleep {
+                    Button("Sleep 6 h") { model.sleep(ruleID: ruleID) }
+                        .tint(.indigo)
+                }
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
@@ -350,11 +355,19 @@ struct RecentAlertsList: View {
     }
 }
 
-/// One alert on Home, with Snooze and Sleep while it's sounding.
+/// One alert on Home, with Snooze (and Sleep, if turned on for it) while it's sounding.
 struct AlertEventRow: View {
     @Environment(AppModel.self) private var model
     let event: AlertEvent
     let status: AppModel.AlertStatus?
+
+    /// Read from the alert's current settings, so turning Sleep on or off shows right away.
+    private var allowsSleep: Bool {
+        let ruleSet = model.settings.ruleSet
+        return ruleSet.rules.first { $0.id == event.ruleID }?.allowsSleep
+            ?? ruleSet.trendAlerts.first { $0.id == event.ruleID }?.allowsSleep
+            ?? event.allowsSleep
+    }
 
     var body: some View {
         HStack {
@@ -370,7 +383,7 @@ struct AlertEventRow: View {
             }
             Spacer()
             if let status {
-                AlertRowActions(ruleID: event.ruleID, status: status)
+                AlertRowActions(ruleID: event.ruleID, status: status, allowsSleep: allowsSleep)
             }
         }
     }

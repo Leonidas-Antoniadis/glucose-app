@@ -500,7 +500,8 @@ final class AppModel {
             extras.alert = ActivityAlert(name: rule.name, ruleID: rule.id.uuidString, isLow: rule.direction == .low,
                                          since: state.crossedSince ?? state.firedAt ?? Date(),
                                          snoozedUntil: state.snoozedUntil.flatMap { $0 > Date() ? $0 : nil },
-                                         asleepUntil: engine.asleepUntil(rule.id, now: Date()))
+                                         asleepUntil: engine.asleepUntil(rule.id, now: Date()),
+                                         allowsSleep: rule.allowsSleep)
         }
         return extras
     }

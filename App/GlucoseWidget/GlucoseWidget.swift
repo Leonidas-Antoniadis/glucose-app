@@ -190,7 +190,7 @@ struct GlucoseLiveActivity: Widget {
                         }
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        if let alert = state.alert, !alert.isAsleep, !stale {
+                        if let alert = state.alert, alert.hasButtons, !stale {
                             AlertButtons(alert: alert)
                         }
                     }

@@ -199,8 +199,23 @@ struct RuleRow: View {
         var parts = [SoundCatalog.title(for: rule.sound)]
         if rule.isCritical { parts.append("Critical") }
         if let minutes = rule.repeatIntervalMinutes { parts.append("repeat \(minutes) min") }
+        if rule.allowsSleep { parts.append("Sleep 6 h") }
         if rule.schedule != .always { parts.append("scheduled") }
         return parts.joined(separator: " · ")
+    }
+}
+
+/// Whether the alert offers Sleep 6 h next to Snooze when it sounds.
+struct SleepButtonToggle: View {
+    @Binding var isOn: Bool
+
+    var body: some View {
+        Toggle("Sleep 6 h button", isOn: $isOn)
+        Text(isOn
+             ? "When this alert sounds, Sleep 6 h is next to Snooze. It keeps this alert quiet for 6 hours, even if glucose recovers and crosses again. More severe alerts still sound."
+             : "Off: this alert offers only Snooze.")
+            .font(.caption)
+            .foregroundStyle(.secondary)
     }
 }
 
@@ -351,6 +366,7 @@ struct RuleEditorView: View {
                 Stepper(value: $rule.snoozeMinutes, in: 5...240, step: 5) {
                     Text("Snooze \(rule.snoozeMinutes) min")
                 }
+                SleepButtonToggle(isOn: $rule.allowsSleep)
                 Stepper(value: $rule.confirmationMinutes, in: 0...60) {
                     Text(rule.confirmationMinutes == 0 ? "Alert immediately" : "Only if past for \(rule.confirmationMinutes) min")
                 }
@@ -472,6 +488,7 @@ struct TrendAlertEditorView: View {
                 Stepper(value: $alert.snoozeMinutes, in: 5...240, step: 5) {
                     Text("Snooze \(alert.snoozeMinutes) min")
                 }
+                SleepButtonToggle(isOn: $alert.allowsSleep)
                 Button("Send test alert", systemImage: "bell.badge") {
                     model.sendTestAlert(for: alert)
                 }

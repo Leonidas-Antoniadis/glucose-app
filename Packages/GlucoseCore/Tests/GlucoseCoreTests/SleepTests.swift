@@ -26,9 +26,46 @@ final class SleepTests: XCTestCase {
         stride(from: from, to: to, by: 5).map { ($0, ($0 / 5) % 2 == 1 ? 150 : 165) }
     }
 
-    private let high = AlertRule(name: "High", direction: .high, thresholdMgdL: 160, sound: .silent, repeatIntervalMinutes: nil)
-    private let low = AlertRule(name: "Low", direction: .low, thresholdMgdL: 75, sound: .silent, repeatIntervalMinutes: 10)
+    private let high = AlertRule(name: "High", direction: .high, thresholdMgdL: 160, sound: .silent, repeatIntervalMinutes: nil,
+                                 allowsSleep: true)
+    private let low = AlertRule(name: "Low", direction: .low, thresholdMgdL: 75, sound: .silent, repeatIntervalMinutes: 10,
+                                allowsSleep: true)
+    /// Sleep isn't turned on for it.
     private let urgent = AlertRule(name: "Urgent low", direction: .low, thresholdMgdL: 55, sound: .silent, repeatIntervalMinutes: 5)
+
+    func testSleepIsOffUntilTurnedOnForAnAlert() throws {
+        XCTAssertFalse(AlertRule(name: "Any", direction: .low, thresholdMgdL: 70, sound: .silent).allowsSleep)
+        XCTAssertFalse(TrendAlert.defaults().contains { $0.allowsSleep })
+
+        var e = try engine([high, urgent])
+        XCTAssertEqual(e.process(TestSupport.reading(54, minute: 0)).map(\.allowsSleep), [false])
+        XCTAssertFalse(e.sleep(ruleID: urgent.id, at: time(0)), "no Sleep for an alert without the option")
+        XCTAssertNil(e.asleepUntil(urgent.id, now: time(0)))
+        XCTAssertTrue(e.log.contains { $0.hasSuffix("ignored sleep for Urgent low: Sleep is off for it") })
+        XCTAssertEqual(feed(&e, [(5, 54)]), [5: ["Urgent low reminder(count: 1)"]])
+
+        XCTAssertEqual(e.process(TestSupport.reading(170, minute: 6)).map(\.allowsSleep), [true], "the event says to offer Sleep")
+    }
+
+    func testSettingsSavedBeforeSleepStillLoad() throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let ruleJSON = String(decoding: try encoder.encode(high), as: UTF8.self)
+        let oldRule = ruleJSON.replacingOccurrences(of: "\"allowsSleep\":true,", with: "")
+        XCTAssertNotEqual(oldRule, ruleJSON)
+        var expectedRule = high
+        expectedRule.allowsSleep = false
+        XCTAssertEqual(try JSONDecoder().decode(AlertRule.self, from: Data(oldRule.utf8)), expectedRule)
+        XCTAssertEqual(try JSONDecoder().decode(AlertRule.self, from: Data(ruleJSON.utf8)), high)
+
+        var trend = TrendAlert.defaults()[0]
+        trend.allowsSleep = true
+        let trendJSON = String(decoding: try encoder.encode(trend), as: UTF8.self)
+        let oldTrend = trendJSON.replacingOccurrences(of: "\"allowsSleep\":true,", with: "")
+        XCTAssertNotEqual(oldTrend, trendJSON)
+        trend.allowsSleep = false
+        XCTAssertEqual(try JSONDecoder().decode(TrendAlert.self, from: Data(oldTrend.utf8)), trend)
+    }
 
     func testSleepStaysQuietForSixHoursThroughRecoveries() throws {
         var e = try engine([high])
@@ -71,10 +108,14 @@ final class SleepTests: XCTestCase {
     }
 
     func testSleepingAnAlertAlsoSleepsTheLighterOnesSounding() throws {
-        var e = try engine([low, urgent])
+        var sleepyUrgent = urgent
+        sleepyUrgent.allowsSleep = true
+        var lowWithoutSleep = low
+        lowWithoutSleep.allowsSleep = false
+        var e = try engine([lowWithoutSleep, sleepyUrgent])
         XCTAssertEqual(feed(&e, [(0, 54)]), [0: ["Urgent low initial"]])
-        e.sleep(ruleID: urgent.id, at: time(0))
-        XCTAssertNotNil(e.asleepUntil(low.id, now: time(0)))
+        XCTAssertTrue(e.sleep(ruleID: urgent.id, at: time(0)))
+        XCTAssertNotNil(e.asleepUntil(low.id, now: time(0)), "the lighter one sleeps along, with or without its own Sleep")
         XCTAssertEqual(feed(&e, [(5, 90), (10, 50), (15, 70), (20, 70)]), [:])
     }
 
@@ -105,9 +146,11 @@ final class SleepTests: XCTestCase {
     }
 
     func testWakeAlsoWakesTheLighterOnesThatSleptWithIt() throws {
-        var e = try engine([low, urgent])
+        var sleepyUrgent = urgent
+        sleepyUrgent.allowsSleep = true
+        var e = try engine([low, sleepyUrgent])
         _ = feed(&e, [(0, 54)])
-        e.sleep(ruleID: urgent.id, at: time(0))
+        XCTAssertTrue(e.sleep(ruleID: urgent.id, at: time(0)))
         e.wake(ruleID: urgent.id, at: time(1))
         XCTAssertNil(e.asleepUntil(urgent.id, now: time(1)))
         XCTAssertNil(e.asleepUntil(low.id, now: time(1)))
@@ -126,7 +169,7 @@ final class SleepTests: XCTestCase {
     }
 
     func testTrendAlertSleeps() throws {
-        let falling = TrendAlert(name: "Falling", kind: .fallingFast(mgdLPerMinute: 2), sound: .silent)
+        let falling = TrendAlert(name: "Falling", kind: .fallingFast(mgdLPerMinute: 2), sound: .silent, allowsSleep: true)
         var awake = try engine([], trend: [falling])
         let fall = (0...20).map { ($0, 200 - 3 * Double($0)) }
         XCTAssertFalse(feed(&awake, fall).isEmpty, "falls fast enough to alert")

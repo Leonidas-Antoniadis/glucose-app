@@ -52,7 +52,7 @@ Captured automatically in the iOS Simulator by the iOS build, using the demo sen
 | Accuracy | MARD with its 95% range, within 15/15 and 20/20, bias, a consensus (Parkes) error grid, where the sensor is weaker (range, sensor day, rate of change, fast insulin working, after food), the LibreLink value typed with a fingerstick compared on the same checks, CSV export. Every check counts, as in Abbott's studies; next to it, the MARD at steady times (no fast insulin or food in the 2 hours before, no exercise in the last hour, glucose steady) shows how good the calibration is without the sensor's delay |
 | Alerts | Up to 5 low + 5 high rules at any value from 40 to 400 mg/dL: silent / tune / voice, sound through Silent mode and Focus, repeat, snooze, schedule, confirmation delay, re-arm margin. Only the most severe crossed rule sounds |
 | Trend alerts | "Low soon" (20-minute projection), falling fast, rising fast |
-| Lock Screen alert | Notifications like "Lower · 64 mg/dL ↘ · −9 in 15 min. Below 70 since 3:01 AM." with a 2-hour chart; during an alert the Live Activity turns red (low) or orange (high) with Snooze, Sleep 6 h and Treating buttons that work without opening the app |
+| Lock Screen alert | Notifications like "Lower · 64 mg/dL ↘ · −9 in 15 min. Below 70 since 3:01 AM." with a 2-hour chart; during an alert the Live Activity turns red (low) or orange (high) with Snooze, Treating and (if turned on for the alert) Sleep 6 h buttons that work without opening the app |
 | Bedtime check | From an hour before bedtime, "Ready for tonight?" lists what could keep an alarm from sounding (volume, battery, Bluetooth, no-data alert, Silent mode, sensor or app build ending overnight) and how to fix it; a notification at bedtime if something needs fixing or no readings arrive |
 | Other alerts | Missing data (scheduled ahead, fires even if the app is killed), sensor ending, Bluetooth off, low phone battery, app build expiring |
 | Sounds | Separate low and high alarms (including ultra loud, high-pitched ones), chime, pulse, 9 voice clips, import your own tunes |
@@ -135,9 +135,9 @@ The protocol follows community reverse-engineering (DiaBLE, LibreTransmitter). T
 
 - When several rules are crossed at once, only the **most severe** sounds; the rest are marked as handled.
 - A rule fires once per crossing, repeats until acknowledged (or up to its max), and re-arms after recovery plus margin.
-- Every alert has two buttons, on the notification, the Lock Screen card and Home:
-  - **Snooze** quiets it for its snooze time (set per alert). It ends early if glucose recovers, so the next crossing alerts again.
-  - **Sleep 6 h** quiets it for 6 hours whatever glucose does: no reminders, and no new alert if it recovers and crosses again. Lighter alerts sounding in the same direction sleep with it; a more severe one (e.g. the urgent low while the 75 sleeps) still sounds. It isn't a setting: it's your call each time. Home shows *Asleep until …* with **Wake** to end it early.
+- On the notification, the Lock Screen card and Home, a sounding alert offers:
+  - **Snooze**: quiet for its snooze time (set per alert). It ends early if glucose recovers, so the next crossing alerts again.
+  - **Sleep 6 h**, only for an alert with **Sleep 6 h button** turned on (Alerts → the alert → Timing; off by default): quiet for 6 hours whatever glucose does, with no reminders and no new alert if it recovers and crosses again. Lighter alerts sounding in the same direction sleep with it; a more severe one (e.g. the urgent low while the 75 sleeps) still sounds unless it has Sleep too and you tap it. Home shows *Asleep until …* with **Wake** to end it early.
 - The app warns before you remove or turn off your last alert at or below 60 mg/dL.
 - Every decision is written to a decision log (Settings → Diagnostics).
 - Every alert, including trend alerts and the missing-data alert, has a **Send test alert** button that sends it with its real sound (the app's own alarm plays for 8 seconds in a test, 30 in a real alert).

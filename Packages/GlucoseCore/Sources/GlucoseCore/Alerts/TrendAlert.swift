@@ -25,10 +25,12 @@ public struct TrendAlert: Codable, Hashable, Identifiable, Sendable {
     public var sound: SoundStyle
     public var isCritical: Bool
     public var snoozeMinutes: Int
+    /// Offer Sleep 6 h next to Snooze when this alert sounds. Off until chosen.
+    public var allowsSleep: Bool
     public var schedule: AlertSchedule
 
     public init(id: UUID = UUID(), name: String, kind: Kind, isEnabled: Bool = true, sound: SoundStyle,
-                isCritical: Bool = false, snoozeMinutes: Int = 30, schedule: AlertSchedule = .always) {
+                isCritical: Bool = false, snoozeMinutes: Int = 30, allowsSleep: Bool = false, schedule: AlertSchedule = .always) {
         self.id = id
         self.name = name
         self.kind = kind
@@ -36,7 +38,22 @@ public struct TrendAlert: Codable, Hashable, Identifiable, Sendable {
         self.sound = sound
         self.isCritical = isCritical
         self.snoozeMinutes = snoozeMinutes
+        self.allowsSleep = allowsSleep
         self.schedule = schedule
+    }
+
+    // Alerts saved before Sleep existed have no `allowsSleep` key.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        kind = try container.decode(Kind.self, forKey: .kind)
+        isEnabled = try container.decode(Bool.self, forKey: .isEnabled)
+        sound = try container.decode(SoundStyle.self, forKey: .sound)
+        isCritical = try container.decode(Bool.self, forKey: .isCritical)
+        snoozeMinutes = try container.decode(Int.self, forKey: .snoozeMinutes)
+        allowsSleep = try container.decodeIfPresent(Bool.self, forKey: .allowsSleep) ?? false
+        schedule = try container.decode(AlertSchedule.self, forKey: .schedule)
     }
 
     public static func defaults() -> [TrendAlert] {
