@@ -92,19 +92,18 @@ struct GlucoseWidgetView: View {
                     .minimumScaleFactor(0.6)
                 Text(stale ? "" : snapshot.arrow).font(.title2)
             }
-            Text(demo ? "\(snapshot.unitSymbol) · DEMO" : snapshot.unitSymbol).font(.caption).foregroundStyle(.secondary)
-            Spacer(minLength: 0)
+            // The volume shares the unit's line: the time below needs the whole width.
             HStack(spacing: 4) {
-                (Text(snapshot.timestamp, style: .relative) + Text(" ago"))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                Text(demo ? "\(snapshot.unitSymbol) · DEMO" : snapshot.unitSymbol)
                 Spacer(minLength: 0)
                 if let volume {
                     VolumeBadge(percent: volume)
                 }
             }
-            .font(.caption2)
+            .font(.caption)
             .foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+            (Text(snapshot.timestamp, style: .relative) + Text(" ago")).font(.caption2).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
