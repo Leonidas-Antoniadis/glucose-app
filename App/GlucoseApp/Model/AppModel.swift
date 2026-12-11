@@ -1,4 +1,5 @@
 import Foundation
+import AVFoundation
 import Observation
 import SwiftUI
 import UIKit
@@ -50,6 +51,8 @@ final class AppModel {
     @ObservationIgnored private var batteryAlerted = false
     @ObservationIgnored private var isActive = true
     @ObservationIgnored private var batteryObserver: NSObjectProtocol?
+    @ObservationIgnored private var volumeObservation: NSKeyValueObservation?
+    @ObservationIgnored private var volumeRefresh: Task<Void, Never>?
     @ObservationIgnored private var lastPrune = Date.distantPast
     /// Readings whose save to the archive failed, tried again with the next ones.
     @ObservationIgnored private var pendingArchive: [GlucoseReading] = []
@@ -262,6 +265,7 @@ final class AppModel {
         signatureExpiry = ProvisioningProfile.expirationDate()
         notifications.scheduleSignatureReminders(expiry: signatureExpiry)
         startBatteryMonitoring()
+        startVolumeMonitoring()
         // The sensor and alerts first: neither waits for Face ID or the notification prompt.
         activateSource()
         pruneOldData()
@@ -490,6 +494,7 @@ final class AppModel {
         extras.points = Array(ReadingPipeline.sparkline(readings(lastHours: 1)).map(\.mgdL).suffix(13))
         extras.change15 = AlertMessage.change(in: readings(lastHours: 0.5))
         extras.hidesValue = settings.hideValuesOnLockScreen
+        extras.volumePercent = VolumeLevel.percent(Self.freshMediaVolume(sessionInUse: voice.isBusy))
         // The most severe threshold rule still sounding, lows first, read from the alert engine
         // (saved across relaunches) rather than the in-memory list of recent alerts. A trend
         // alert has no "since", so it doesn't get the banner. A rule asleep and past its threshold
@@ -1275,6 +1280,25 @@ final class AppModel {
         }
         // A phone already under 15% at launch would otherwise wait for the next level change.
         checkBattery()
+    }
+
+    /// A volume change shows on the Lock Screen card and the widgets right away while the app
+    /// runs, not only with the next reading. Holding a volume button steps it many times, so the
+    /// update waits for it to settle.
+    private func startVolumeMonitoring() {
+        volumeObservation = AVAudioSession.sharedInstance().observe(\.outputVolume) { [weak self] _, _ in
+            Task { @MainActor in self?.volumeChanged() }
+        }
+    }
+
+    private func volumeChanged() {
+        volumeRefresh?.cancel()
+        volumeRefresh = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, let self, let latest = self.latest,
+                  Date().timeIntervalSince(latest.timestamp) < 3600 else { return }
+            self.updateSurfaces()
+        }
     }
 
     private func checkBattery() {

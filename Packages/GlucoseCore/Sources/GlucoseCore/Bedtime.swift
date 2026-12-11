@@ -63,7 +63,8 @@ public enum BedtimeCheck {
         var items: [BedtimeItem] = []
 
         if let volume = input.mediaVolume {
-            let percent = Int((volume * 100).rounded())
+            // The same percent as the widgets and the Lock Screen card show.
+            let percent = VolumeLevel.percent(volume) ?? 0
             items.append(BedtimeItem(
                 id: "volume", status: volume < 0.3 ? .problem : volume < comfortableVolume ? .warning : .ok,
                 title: "Media volume \(percent)%",

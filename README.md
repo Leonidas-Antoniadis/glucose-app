@@ -60,7 +60,7 @@ Captured automatically in the iOS Simulator by the iOS build, using the demo sen
 | Logbook | Meals, insulin, exercise and notes, shown as chart markers. From the home screen: food in one tap, insulin with your usual doses, Undo, and when you last took insulin and ate |
 | Privacy | All data on the phone, excluded from iCloud backup, kept for 91 days then deleted, optional Face ID lock (also covers the App Switcher), option to hide values on the Lock Screen, password-encrypted backup file |
 | Battery | "Run in background" switch: off stops the sensor connection while the app is closed (no alerts then) and resumes when you open it |
-| Surfaces | Home-screen and lock-screen widgets, Live Activity with Dynamic Island, button to bring the Live Activity back after swiping it away |
+| Surfaces | Home-screen and lock-screen widgets, Live Activity with Dynamic Island, button to bring the Live Activity back after swiping it away; a small grey speaker next to the time shows the media volume (🔊 60%, crossed out when muted), the volume alarms the app plays use |
 | Demo | A simulated sensor (real time or 60x) to try everything without a sensor |
 
 ## Repository layout

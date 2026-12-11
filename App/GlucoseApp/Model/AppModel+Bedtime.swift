@@ -61,10 +61,11 @@ extension AppModel {
     /// inactive, so with nothing playing a session that mixes with other audio (it doesn't stop
     /// music) is activated first. Once active it stays current, so it's switched on again only
     /// after an alarm or a preview changed it, or once a minute, not on every read (Home and the
-    /// bedtime card read it every 5 seconds).
-    static func freshMediaVolume() -> Double {
+    /// bedtime card read it every 5 seconds). `sessionInUse` (the app is speaking) leaves the
+    /// session as it is: it's active then, so the volume is current anyway.
+    static func freshMediaVolume(sessionInUse: Bool = false) -> Double {
         let session = AVAudioSession.sharedInstance()
-        if !AlarmPlayer.isActive, SoundPreviewPlayer.shared.playing == nil,
+        if !sessionInUse, !AlarmPlayer.isActive, SoundPreviewPlayer.shared.playing == nil,
            session.category != .ambient || Date().timeIntervalSince(volumeSessionActivatedAt) > 60 {
             try? session.setCategory(.ambient, options: [.mixWithOthers])
             try? session.setActive(true)

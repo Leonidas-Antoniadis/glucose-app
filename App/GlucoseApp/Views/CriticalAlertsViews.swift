@@ -71,7 +71,7 @@ struct CriticalAlertsChecklist: View {
                 TimelineView(.periodic(from: .now, by: 5)) { _ in
                     let mediaVolume = AppModel.freshMediaVolume()
                     if mediaVolume < BedtimeCheck.comfortableVolume {
-                        row(ok: false, title: "Media volume \(Int((mediaVolume * 100).rounded()))%",
+                        row(ok: false, title: "Media volume \(VolumeLevel.percent(mediaVolume) ?? 0)%",
                             detail: "The app's alarm plays at media volume. Turn it up with the volume buttons while no call is active. The notification still sounds at ringer volume.")
                     }
                 }

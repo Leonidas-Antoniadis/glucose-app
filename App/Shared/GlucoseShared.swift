@@ -97,6 +97,8 @@ struct WidgetSnapshot: Codable, Hashable {
     var isDemo: Bool? = nil
     /// "Hide values on Lock Screen" is on: Lock Screen widgets show no value.
     var hidesValueOnLockScreen: Bool? = nil
+    /// The media volume when the value came in, 0...100: the speaker next to the time.
+    var volumePercent: Int? = nil
 
     private static let legacyKey = "latestSnapshot"
 
@@ -174,6 +176,8 @@ struct GlucoseActivityAttributes: ActivityAttributes {
         var change15: Double? = nil
         /// "Hide values on Lock Screen" is on: the card shows that there is an alert, not the value.
         var hidesValue: Bool? = nil
+        /// The media volume, 0...100: the speaker next to the time.
+        var volumePercent: Int? = nil
 
         var formattedValue: String { GlucoseShared.format(mgdL: mgdL, unitRaw: unitRaw) }
         /// What the card shows: the value, or dots with "Hide values on Lock Screen" on.

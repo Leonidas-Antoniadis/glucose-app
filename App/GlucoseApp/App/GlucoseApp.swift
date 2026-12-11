@@ -51,7 +51,8 @@ enum ScreenshotMode {
     static let showsOnboarding = arguments.contains("-onboarding")
 
     /// `-screen NAME` opens a single screen (sensor, raw, packet, nfc, history, rule, add, battery, accuracy, guide, wear,
-    /// bedtime, fingerstick, rulesleep, alertsasleep, lockalert, homealert).
+    /// bedtime, fingerstick, rulesleep, alertsasleep, lockalert, homealert,
+    /// lockvolume, homevolume).
     static var screen: String? {
         guard isActive, let index = arguments.firstIndex(of: "-screen"), index + 1 < arguments.count else { return nil }
         return arguments[index + 1]
@@ -184,6 +185,10 @@ struct ScreenshotScreen: View {
                 LockScreenAlertPreview()
             case "homealert":
                 HomeAlertPreview()
+            case "lockvolume":
+                LockScreenVolumePreview()
+            case "homevolume":
+                HomeScreenVolumePreview()
             default:
                 MainTabs()
             }

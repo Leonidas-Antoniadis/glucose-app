@@ -6,7 +6,7 @@ import GlucoseCore
 
 /// Clock times as on the screenshot's status bar (9:41), in the future when they must be: a
 /// "snoozed until" or "asleep until" in the past would show the alert as sounding.
-private enum PreviewClock {
+enum PreviewClock {
     static let nineFortyOne = Calendar.current.date(bySettingHour: 9, minute: 41, second: 0, of: Date()) ?? Date()
 
     static func at(minutes: Double) -> Date {

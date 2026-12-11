@@ -10,6 +10,8 @@ struct LiveActivityExtras: Equatable {
     var change15: Double?
     /// "Hide values on Lock Screen" is on.
     var hidesValue = false
+    /// The media volume, 0...100, shown next to the time on the card and the widgets.
+    var volumePercent: Int?
 }
 
 /// Keeps the home-screen widgets and the lock-screen Live Activity current.
@@ -17,6 +19,8 @@ struct LiveActivityExtras: Equatable {
 final class SurfaceUpdater {
     private var lastWidgetReload = Date.distantPast
     private var lastZone: Int?
+    /// The volume the widgets were last reloaded with.
+    private var widgetVolume: Int?
     private var activity: Activity<GlucoseActivityAttributes>?
     /// When the current Live Activity started: iOS ends one after 8 hours.
     private var activityStartedAt: Date?
@@ -31,15 +35,18 @@ final class SurfaceUpdater {
         let points = ReadingPipeline.sparkline(recent).map { WidgetSnapshot.Point(date: $0.timestamp, mgdL: $0.mgdL) }
         WidgetSnapshot(mgdL: latest.mgdL, timestamp: latest.timestamp, arrow: arrow.symbol,
                        unitRaw: unit.rawValue, points: points, isDemo: isDemo,
-                       hidesValueOnLockScreen: extras.hidesValue).save()
+                       hidesValueOnLockScreen: extras.hidesValue, volumePercent: extras.volumePercent).save()
 
         // Reloads while the app is open are free. In the background they come out of a daily budget,
-        // so they're spaced out, except when glucose moves into a low range.
+        // so they're spaced out, except when glucose moves into a low range or the volume changed
+        // (rare, and the widget should show it when you check before sleeping).
         let zone = GlucoseShared.zone(mgdL: latest.mgdL)
         let enteredLow = zone != lastZone && zone <= 1
-        if isForeground || enteredLow || Date().timeIntervalSince(lastWidgetReload) > Self.backgroundReloadInterval {
+        let volumeChanged = extras.volumePercent != widgetVolume
+        if isForeground || enteredLow || volumeChanged || Date().timeIntervalSince(lastWidgetReload) > Self.backgroundReloadInterval {
             WidgetCenter.shared.reloadAllTimelines()
             lastWidgetReload = Date()
+            widgetVolume = extras.volumePercent
         }
         lastZone = zone
 
@@ -53,7 +60,8 @@ final class SurfaceUpdater {
                        extras: LiveActivityExtras) -> GlucoseActivityAttributes.ContentState {
         GlucoseActivityAttributes.ContentState(
             mgdL: latest.mgdL, arrow: arrow.symbol, timestamp: latest.timestamp, unitRaw: unit.rawValue, isDemo: isDemo,
-            alert: extras.alert, points: extras.points, change15: extras.change15, hidesValue: extras.hidesValue)
+            alert: extras.alert, points: extras.points, change15: extras.change15, hidesValue: extras.hidesValue,
+            volumePercent: extras.volumePercent)
     }
 
     private func content(_ state: GlucoseActivityAttributes.ContentState) -> ActivityContent<GlucoseActivityAttributes.ContentState> {
@@ -128,5 +136,6 @@ final class SurfaceUpdater {
         WidgetSnapshot.clear()
         WidgetCenter.shared.reloadAllTimelines()
         lastZone = nil
+        widgetVolume = nil
     }
 }

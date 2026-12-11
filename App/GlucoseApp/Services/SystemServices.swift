@@ -7,8 +7,13 @@ import GlucoseCore
 @MainActor
 final class VoiceAnnouncer {
     private let synthesizer = AVSpeechSynthesizer()
+    private var lastAnnounced = Date.distantPast
+
+    /// Speaking, or just asked to: the audio session is left alone meanwhile.
+    var isBusy: Bool { synthesizer.isSpeaking || Date().timeIntervalSince(lastAnnounced) < 15 }
 
     func announce(_ event: AlertEvent, unit: GlucoseUnit) {
+        lastAnnounced = Date()
         let value = unit == .mgdL
             ? "\(Int(event.valueMgdL.rounded()))"
             : String(format: "%.1f", unit.fromMgdL(event.valueMgdL))

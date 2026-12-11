@@ -135,12 +135,19 @@ struct LiveActivityLockScreenView: View {
                                                           stale: stale, demo: state.isDemo == true))
             .padding(.horizontal, 16)
             .padding(.top, alert == nil ? 12 : 6)
-            subline
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .padding(.horizontal, 16)
+            HStack(spacing: 8) {
+                subline
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
+                // As old as the value: an old card doesn't show it.
+                if let volume = state.volumePercent, !stale {
+                    VolumeBadge(percent: volume)
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 16)
             if let alert, alert.hasButtons {
                 AlertButtons(alert: alert)
                     .padding(.horizontal, 16)
@@ -159,6 +166,26 @@ struct LiveActivityLockScreenView: View {
             text = text + Text(" · \(change) in 15 min")
         }
         return text + Text(" · ") + Text(state.timestamp, style: .relative) + Text(" ago")
+    }
+}
+
+/// The media volume, kept small and grey: a speaker whose waves fill with the level, and the
+/// percent; crossed out when muted. Alarms the app plays itself use this volume, so a glance
+/// tells whether an alert marked to sound through Silent mode will be heard.
+struct VolumeBadge: View {
+    let percent: Int
+
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: percent == 0 ? "speaker.slash.fill" : "speaker.wave.3.fill",
+                  variableValue: Double(percent) / 100)
+            Text("\(percent)%")
+                .monospacedDigit()
+        }
+        .lineLimit(1)
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(percent == 0 ? "Volume muted" : "Volume \(percent) percent")
     }
 }
 
