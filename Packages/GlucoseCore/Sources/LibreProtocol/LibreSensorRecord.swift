@@ -120,6 +120,31 @@ public struct LibreSensorRecord: Codable, Hashable, Sendable {
         return true
     }
 
+    /// Adds the calibration points from a backup of the same sensor that this pairing doesn't
+    /// have, and refits. For a sensor paired again after its saved pairing was lost: restoring a
+    /// backup brings its calibration back. Returns false if nothing changed (another sensor, or
+    /// no points it doesn't already have).
+    @discardableResult
+    public mutating func adoptCalibration(from backup: LibreSensorRecord) -> Bool {
+        guard backup.uid == uid else { return false }
+        // A fingerstick used again after pairing gets a new point with the same time and value.
+        let missing = backup.calibrationPoints.filter { point in
+            !calibrationPoints.contains {
+                $0.id == point.id || (abs($0.date.timeIntervalSince(point.date)) < 1 && $0.referenceMgdL == point.referenceMgdL)
+            }
+        }
+        guard !missing.isEmpty else { return false }
+        if calibrationPoints.isEmpty {
+            // Exactly as it was in the backup: refitting now could drop points and move values.
+            calibrationPoints = backup.calibrationPoints
+            calibration = backup.calibration
+        } else {
+            calibrationPoints = (calibrationPoints + missing).sorted { $0.date < $1.date }
+            refitCalibration()
+        }
+        return true
+    }
+
     /// Fits the points within 96 hours of the newest fingerstick. The fit is anchored on the
     /// newest point, not on the time of entry, so a backdated fingerstick never pushes later
     /// ones out, and a calibration doesn't silently expire while nothing changes.

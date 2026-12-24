@@ -123,7 +123,8 @@ enum ScreenshotMode {
 
     /// `-screen NAME` opens a single screen (sensor, raw, packet, nfc, history, rule, add, battery, accuracy, guide, wear,
     /// bedtime, fingerstick, rulesleep, alertsasleep, lockalert, homealert,
-    /// lockvolume, homevolume, storagenotice, storagenotices).
+    /// lockvolume, homevolume, storagenotice, storagenotices,
+    /// backupoffer, autobackup, autobackupsetup).
     static var screen: String? {
         guard isActive, let index = arguments.firstIndex(of: "-screen"), index + 1 < arguments.count else { return nil }
         return arguments[index + 1]
@@ -274,6 +275,15 @@ struct ScreenshotScreen: View {
                     .padding()
                 }
                 .navigationTitle("Settings messages")
+            case "backupoffer":
+                // Home after the update: the offer to back up automatically.
+                MainTabs()
+                    .task { model.showAutoBackupForScreenshot(on: false) }
+            case "autobackup":
+                BackupView()
+                    .task { model.showAutoBackupForScreenshot(on: true) }
+            case "autobackupsetup":
+                AutoBackupSetupView(previewFolderName: "Glucose backups")
             default:
                 MainTabs()
             }

@@ -20,6 +20,8 @@ struct AppStores {
     let decisionLog: JSONFileStore<[String]>
     /// Bluetooth link quality per hour and its outages, for the signal report.
     let signalStats: JSONFileStore<SignalStats>
+    /// The automatic backup's folder and last run (the password is in the Keychain).
+    let autoBackup: JSONFileStore<AutoBackupState>
     let archive: ReadingArchive?
     let capturesURL: URL
 
@@ -59,6 +61,7 @@ struct AppStores {
         alertState = JSONFileStore(url: directory.appendingPathComponent("alert-state.json"))
         decisionLog = JSONFileStore(url: directory.appendingPathComponent("decision-log.json"))
         signalStats = JSONFileStore(url: directory.appendingPathComponent("signal-stats.json"))
+        autoBackup = JSONFileStore(url: directory.appendingPathComponent("auto-backup.json"))
         archive = try? ReadingArchive(directory: directory.appendingPathComponent("readings", isDirectory: true))
         capturesURL = directory.appendingPathComponent("captures.log")
 

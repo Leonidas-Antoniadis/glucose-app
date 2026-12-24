@@ -414,6 +414,16 @@ final class SensorConnection {
         return outcome
     }
 
+    /// Brings back this sensor's calibration from a backup of the same sensor (see
+    /// `LibreSensorRecord.adoptCalibration`). Returns true if the calibration changed.
+    func adoptCalibration(from backup: LibreSensorRecord) -> Bool {
+        guard var record, record.adoptCalibration(from: backup) else { return false }
+        self.record = record
+        save()
+        log("Calibration restored from backup, \(record.calibration.pointCount) points")
+        return true
+    }
+
     /// Removes a deleted fingerstick's calibration point (matched by id, or for fingersticks saved
     /// before ids were kept, by time and value). Returns true if the calibration changed.
     func removeCalibration(pointID: UUID?, date: Date, mgdL: Double) -> Bool {

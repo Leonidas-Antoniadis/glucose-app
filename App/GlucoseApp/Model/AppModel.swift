@@ -32,6 +32,10 @@ final class AppModel {
     /// The saved settings weren't used as they were (a damaged file, or one that couldn't be
     /// opened): Home says so until dismissed.
     private(set) var storageNotice: StoreStartup<AppSettings>.Notice?
+    /// The automatic backup's folder and last run, for the Backup screen and Home.
+    private(set) var autoBackup = AutoBackupState()
+    /// An automatic backup is being written.
+    private(set) var autoBackupRunning = false
     let sensor: SensorConnection
 
     /// Readings kept in memory (enough for 14-day reports).
@@ -59,6 +63,8 @@ final class AppModel {
     @ObservationIgnored private var volumeObservation: NSKeyValueObservation?
     @ObservationIgnored private var volumeRefresh: Task<Void, Never>?
     @ObservationIgnored private var lastPrune = Date.distantPast
+    @ObservationIgnored private var lastAutoBackupCheck = Date.distantPast
+    @ObservationIgnored private var backupBackgroundTask: UIBackgroundTaskIdentifier = .invalid
     /// Readings whose save to the archive failed, tried again with the next ones.
     @ObservationIgnored private var pendingArchive: [GlucoseReading] = []
     /// True while the sensor connection is stopped because the app is closed and "Run in background" is off.
@@ -122,7 +128,15 @@ final class AppModel {
         if settings.dataSource == .libre, settings.runInBackground, sensor.record != nil, !ScreenshotMode.isActive {
             sensor.start()
         }
+        // Screenshots don't show the offer to set up automatic backup unless they ask for it.
+        autoBackup = ScreenshotMode.isActive ? AutoBackupState(offerDismissedAt: now)
+            : (stores.autoBackup.load() ?? AutoBackupState())
         syncDecisionLog()
+        // A few seconds in, so the launch and the reconnection to the sensor go first.
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            self?.checkAutoBackup()
+        }
     }
 
     // MARK: Derived state
@@ -461,6 +475,9 @@ final class AppModel {
             if Date().timeIntervalSince(lastPrune) > 86_400 {
                 pruneOldData()
             }
+        }
+        if Date().timeIntervalSince(lastAutoBackupCheck) > 15 * 60 {
+            checkAutoBackup()
         }
 
         // Backfilled minutes give the trend alerts a full 15-minute window right after a reconnect.
@@ -1226,6 +1243,7 @@ final class AppModel {
                 alarm.stop()
                 stopBuzzing()
                 catchUpDemo()
+                checkAutoBackup()
             }
             if wasInactive, settings.biometricLock, isLocked {
                 Task { await unlock() }
@@ -1345,17 +1363,157 @@ final class AppModel {
     /// take seconds, so they run off the main thread. The archive only holds real readings, so
     /// a backup made in the demo still has the whole history.
     func makeBackup(password: String) async throws -> URL {
-        let now = Date()
+        let load = backupContents(at: Date())
+        return try await Task.detached(priority: .userInitiated) {
+            try BackupService.write(load(), password: password)
+        }.value
+    }
+
+    /// Everything a backup holds, taken now. The readings are loaded by the returned function,
+    /// off the main thread.
+    private func backupContents(at now: Date) -> @Sendable () -> BackupPayload {
         let archive = stores.archive
         let start = now.addingTimeInterval(-Self.archiveDays * 86_400)
         let end = now.addingTimeInterval(3600)
         let payload = BackupPayload(createdAt: now, settings: settings, sensor: sensor.record,
                                     logbook: logbook, fingersticks: fingersticks, readings: [])
-        return try await Task.detached(priority: .userInitiated) {
+        return {
             var full = payload
             full.readings = (try? archive?.load(from: start, to: end)) ?? []
-            return try BackupService.write(full, password: password)
-        }.value
+            return full
+        }
+    }
+
+    // MARK: Automatic backup
+
+    /// The app's version and build, as "0.5.0 (202612241500)". A new one means the app was updated.
+    static var appBuild: String {
+        let info = Bundle.main.infoDictionary
+        return "\(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))"
+    }
+
+    /// Home offers to set up automatic backup until it's on or the offer is dismissed.
+    var showsAutoBackupOffer: Bool {
+        !autoBackup.isOn && autoBackup.offerDismissedAt == nil && settings.onboardingDone && storageNotice == nil
+    }
+
+    /// Why automatic backup hasn't worked for a week or more, if so (shown on Home).
+    var autoBackupProblem: String? {
+        guard autoBackup.isOn, let error = autoBackup.lastError else { return nil }
+        if let last = autoBackup.lastBackupAt, Date().timeIntervalSince(last) < AutoBackupPlan.interval { return nil }
+        return error
+    }
+
+    /// Starts an automatic backup if one is due: the first, right after an app update, or a week
+    /// after the last. Checked at launch, when the app opens and with readings (at most every 15
+    /// minutes). Only while the phone is unlocked, and never while Home shows a settings
+    /// message, so a backup of standard settings doesn't push out a good one.
+    func checkAutoBackup() {
+        let now = Date()
+        lastAutoBackupCheck = now
+        guard autoBackup.isOn, !autoBackupRunning, !ScreenshotMode.isActive, settingsCanSave, storageNotice == nil,
+              UIApplication.shared.isProtectedDataAvailable,
+              AutoBackupPlan.due(lastBackup: autoBackup.lastBackupAt, lastBuild: autoBackup.lastBackupBuild,
+                                 currentBuild: Self.appBuild, lastFailure: autoBackup.lastFailureAt, now: now) != nil
+        else { return }
+        Task { await backUpNow() }
+    }
+
+    /// Writes an automatic backup to the chosen folder now. Returns the error message if it failed.
+    @discardableResult
+    func backUpNow() async -> String? {
+        guard let bookmark = autoBackup.folderBookmark, !autoBackupRunning, !ScreenshotMode.isActive else { return nil }
+        autoBackupRunning = true
+        defer { autoBackupRunning = false }
+        // A few seconds of work, finished even if the app leaves the screen meanwhile.
+        backupBackgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Automatic backup") { [weak self] in
+            MainActor.assumeIsolated { self?.endBackupBackgroundTask() }
+        }
+        defer { endBackupBackgroundTask() }
+        let now = Date()
+        let name = AutoBackupPlan.fileName(at: now)
+        do {
+            guard let password = AutoBackupKeychain.load() else { throw AutoBackupError.noPassword }
+            let load = backupContents(at: now)
+            let refreshed = try await Task.detached(priority: .utility) {
+                try BackupFolder.save(BackupService.encrypt(load(), password: password), named: name, inFolder: bookmark)
+            }.value
+            // Turned off meanwhile: nothing to remember.
+            guard autoBackup.isOn else { return nil }
+            if let refreshed { autoBackup.folderBookmark = refreshed }
+            autoBackup.lastBackupAt = now
+            autoBackup.lastBackupBuild = Self.appBuild
+            autoBackup.lastFileName = name
+            autoBackup.lastFailureAt = nil
+            autoBackup.lastError = nil
+            saveAutoBackup()
+            return nil
+        } catch {
+            guard autoBackup.isOn else { return nil }
+            let message = "The last automatic backup failed: \(error.localizedDescription)"
+            autoBackup.lastFailureAt = now
+            autoBackup.lastError = message
+            saveAutoBackup()
+            return message
+        }
+    }
+
+    /// Turns automatic backup on, or changes its password (empty keeps it) or folder (nil keeps
+    /// it), then backs up right away. Returns the error message if something failed.
+    func turnOnAutoBackup(password: String, folder: URL?) async -> String? {
+        do {
+            if let folder {
+                let chosen = try BackupFolder.bookmark(for: folder)
+                autoBackup.folderBookmark = chosen.bookmark
+                autoBackup.folderName = chosen.name
+            }
+            if !password.isEmpty { try AutoBackupKeychain.save(password) }
+        } catch {
+            return error.localizedDescription
+        }
+        autoBackup.lastFailureAt = nil
+        autoBackup.lastError = nil
+        saveAutoBackup()
+        // A weekly backup already running goes to the old folder: this one is to the new one.
+        while autoBackupRunning {
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        return await backUpNow()
+    }
+
+    /// Backups already in the folder stay there.
+    func turnOffAutoBackup() {
+        AutoBackupKeychain.delete()
+        autoBackup = AutoBackupState(offerDismissedAt: autoBackup.offerDismissedAt ?? Date())
+        saveAutoBackup()
+    }
+
+    func dismissAutoBackupOffer() {
+        autoBackup.offerDismissedAt = Date()
+        saveAutoBackup()
+    }
+
+    private func endBackupBackgroundTask() {
+        guard backupBackgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backupBackgroundTask)
+        backupBackgroundTask = .invalid
+    }
+
+    private func saveAutoBackup() {
+        guard !ScreenshotMode.isActive else { return }
+        try? stores.autoBackup.save(autoBackup)
+    }
+
+    /// Screenshot mode only: Home with the offer, or the Backup screen with automatic backup on.
+    func showAutoBackupForScreenshot(on: Bool) {
+        guard ScreenshotMode.isActive else { return }
+        if on {
+            let last = Date().addingTimeInterval(-2 * 86_400)
+            autoBackup = AutoBackupState(folderBookmark: Data([1]), folderName: "Glucose backups", lastBackupAt: last,
+                                         lastBackupBuild: Self.appBuild, lastFileName: AutoBackupPlan.fileName(at: last))
+        } else {
+            autoBackup = AutoBackupState()
+        }
     }
 
     /// Restores a backup, merging notes, fingersticks and readings with what's already here.
@@ -1394,11 +1552,20 @@ final class AppModel {
         logbook = (logbook + newNotes).sorted { $0.date > $1.date }
         try? stores.logbook.save(logbook)
         let knownSticks = Set(fingersticks.map(\.id))
-        let newSticks = payload.fingersticks.filter { !knownSticks.contains($0.id) }
+        // A fingerstick saved again since (a new id, same time and value) isn't added twice.
+        let newSticks = payload.fingersticks.filter { stick in
+            !knownSticks.contains(stick.id)
+                && !fingersticks.contains { abs($0.date.timeIntervalSince(stick.date)) < 1 && $0.mgdL == stick.mgdL }
+        }
         fingersticks = (fingersticks + newSticks).sorted { $0.date > $1.date }
         try? stores.fingersticks.save(fingersticks)
+        var calibrationRestored = false
         if sensor.record == nil, let record = payload.sensor {
             sensor.restore(record)
+        } else if let record = payload.sensor, sensor.adoptCalibration(from: record) {
+            // The same sensor, paired again after its calibration was lost.
+            calibrationRestored = true
+            recalibrateRecent()
         }
         settingsChanged()
         activateSource()
@@ -1406,11 +1573,14 @@ final class AppModel {
         return "Added \(count(added, "reading")), \(count(newNotes.count, "note")) and \(count(newSticks.count, "fingerstick"))"
             + (added < payload.readings.count || newNotes.count < payload.logbook.count || newSticks.count < payload.fingersticks.count
                ? ". The rest of the backup was already on this phone." : ".")
+            + (calibrationRestored ? " The sensor's calibration is back too." : "")
     }
 
     /// Erases readings, logbook, fingersticks, captures, exported files, the decision log and the
     /// sensor pairing.
     func deleteAllData() {
+        // Otherwise the next automatic backups, of an empty app, would push the good ones out.
+        turnOffAutoBackup()
         sensor.forget()
         sensor.clearCaptures()
         sensor.resetSignalStats()

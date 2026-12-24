@@ -76,4 +76,50 @@ final class CalibrationLifecycleTests: XCTestCase {
         XCTAssertEqual(sensor.addCalibration(referenceMgdL: 120, raw: 1000, date: fiveDaysEarlier), .tooOld)
         XCTAssertEqual(sensor.calibration.pointCount, 1, "the old point was never added")
     }
+
+    func testRestoringABackupBringsBackTheCalibrationOfTheSameSensor() {
+        var backedUp = record()
+        sensorCalibrate(&backedUp, reference: 105, raw: 1100)
+        // The saved pairing was lost and the same sensor paired again, without its calibration.
+        var paired = LibreSensorRecord.paired(uid: backedUp.uid, patchInfo: backedUp.patchInfo, ageMinutes: 2100,
+                                              maxLifeMinutes: 0, now: now.addingTimeInterval(3600), previous: nil)
+        XCTAssertFalse(paired.calibration.isCalibrated)
+        XCTAssertTrue(paired.adoptCalibration(from: backedUp))
+        XCTAssertEqual(paired.calibration, backedUp.calibration, "exactly as it was in the backup")
+        XCTAssertEqual(paired.calibrationPoints, backedUp.calibrationPoints)
+        XCTAssertFalse(paired.adoptCalibration(from: backedUp), "restoring the same backup twice changes nothing")
+    }
+
+    func testRestoringKeepsAFingerstickAddedAfterPairingAgain() {
+        var backedUp = record()
+        sensorCalibrate(&backedUp, reference: 105, raw: 1100)
+        var paired = LibreSensorRecord.paired(uid: backedUp.uid, patchInfo: backedUp.patchInfo, ageMinutes: 2000,
+                                              maxLifeMinutes: 0, now: now, previous: nil)
+        guard case .applied = paired.addCalibration(referenceMgdL: 112, raw: 1110, date: now.addingTimeInterval(600)) else {
+            return XCTFail("calibration should apply")
+        }
+        XCTAssertTrue(paired.adoptCalibration(from: backedUp))
+        XCTAssertEqual(paired.calibrationPoints.count, 2, "the new fingerstick and the one from the backup")
+        XCTAssertEqual(paired.calibration.pointCount, 2)
+    }
+
+    func testABackupOfAnotherSensorLeavesTheCalibrationAlone() {
+        var other = record()
+        other.uid = other.uid.map { $0 ^ 0xFF }
+        sensorCalibrate(&other, reference: 105, raw: 1100)
+        var paired = record()
+        XCTAssertFalse(paired.adoptCalibration(from: other))
+        XCTAssertFalse(paired.calibration.isCalibrated)
+    }
+
+    func testAFingerstickAlreadyUsedAgainIsntCountedTwice() {
+        var backedUp = record()
+        sensorCalibrate(&backedUp, reference: 105, raw: 1100)
+        var paired = LibreSensorRecord.paired(uid: backedUp.uid, patchInfo: backedUp.patchInfo, ageMinutes: 2000,
+                                              maxLifeMinutes: 0, now: now, previous: nil)
+        // The same fingerstick opened in the Logbook and saved again: a new point, same time and value.
+        sensorCalibrate(&paired, reference: 105, raw: 1100)
+        XCTAssertFalse(paired.adoptCalibration(from: backedUp))
+        XCTAssertEqual(paired.calibrationPoints.count, 1)
+    }
 }

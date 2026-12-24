@@ -16,8 +16,9 @@ struct BackupPayload: Codable {
     var readings: [GlucoseReading]
 }
 
-/// Password-encrypted backup file: "GLBK", version, 16-byte salt, AES-GCM sealed JSON.
-/// The key comes from PBKDF2-SHA256 with 200,000 rounds.
+/// Password-encrypted backup file: "GLBK", version, 16-byte salt, AES-GCM sealed JSON (version 1)
+/// or zlib-compressed JSON (version 2, about a sixth of the size). The key comes from PBKDF2-SHA256
+/// with 200,000 rounds.
 enum BackupService {
     private static let magic = Array("GLBK".utf8)
     private static let rounds: UInt32 = 200_000
@@ -36,14 +37,20 @@ enum BackupService {
         }
     }
 
-    static func write(_ payload: BackupPayload, password: String) throws -> URL {
+    /// The encrypted backup file's contents.
+    static func encrypt(_ payload: BackupPayload, password: String) throws -> Data {
         var salt = [UInt8](repeating: 0, count: 16)
         _ = SecRandomCopyBytes(kSecRandomDefault, salt.count, &salt)
         let key = try deriveKey(password: password, salt: salt)
         let json = try JSONEncoder().encode(payload)
-        guard let sealed = try AES.GCM.seal(json, using: key).combined else { throw BackupError.keyDerivationFailed }
-        let data = Data(magic + [1] + salt) + sealed
+        // Three months of readings are about 17 MB of JSON and about 3 MB compressed.
+        let packed = try (json as NSData).compressed(using: .zlib) as Data
+        guard let sealed = try AES.GCM.seal(packed, using: key).combined else { throw BackupError.keyDerivationFailed }
+        return Data(magic + [2] + salt) + sealed
+    }
 
+    static func write(_ payload: BackupPayload, password: String) throws -> URL {
+        let data = try encrypt(payload, password: password)
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd"
         let url = AppStores.exportsDirectory
@@ -57,12 +64,15 @@ enum BackupService {
         defer { if accessing { url.stopAccessingSecurityScopedResource() } }
         let data = try Data(contentsOf: url)
         let bytes = [UInt8](data)
-        guard bytes.count > 21, Array(bytes[0..<4]) == magic, bytes[4] == 1 else { throw BackupError.notABackup }
+        guard bytes.count > 21, Array(bytes[0..<4]) == magic, [1, 2].contains(bytes[4]) else { throw BackupError.notABackup }
+        let version = bytes[4]
         let salt = Array(bytes[5..<21])
         let key = try deriveKey(password: password, salt: salt)
         do {
             let box = try AES.GCM.SealedBox(combined: Data(bytes[21...]))
-            let json = try AES.GCM.open(box, using: key)
+            let opened = try AES.GCM.open(box, using: key)
+            var json = opened
+            if version == 2 { json = try (opened as NSData).decompressed(using: .zlib) as Data }
             return try JSONDecoder().decode(BackupPayload.self, from: json)
         } catch {
             throw BackupError.wrongPassword

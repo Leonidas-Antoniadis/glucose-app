@@ -131,7 +131,7 @@ struct SettingsView: View {
             .confirmationDialog("Delete all data?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete everything", role: .destructive) { model.deleteAllData() }
             } message: {
-                Text("Readings, notes, fingersticks and the sensor pairing are erased from this phone. Settings, the sensor history and imported tunes are kept.")
+                Text("Readings, notes, fingersticks and the sensor pairing are erased from this phone. Settings, the sensor history and imported tunes are kept. Automatic backup is turned off, and the backups already in its folder stay there.")
             }
         }
     }
@@ -162,6 +162,14 @@ struct BackupView: View {
     var body: some View {
         Form {
             Section {
+                AutoBackupRows()
+            } header: {
+                Text("Automatic backup")
+            } footer: {
+                Text("Every week and right after each app update, an encrypted backup goes to the folder you chose. The newest \(AutoBackupPlan.kept) are kept.")
+            }
+
+            Section {
                 SecureField("Password (at least 8 characters)", text: $password)
                 Button {
                     working = true
@@ -187,7 +195,7 @@ struct BackupView: View {
                     ShareLink(item: backupURL) { Label("Save or share backup", systemImage: "square.and.arrow.up") }
                 }
             } header: {
-                Text("Back up")
+                Text("Back up by hand")
             } footer: {
                 Text("Includes settings, alerts, readings, notes, fingersticks and the sensor pairing. Without the password the file can't be opened, and the password can't be recovered.")
             }

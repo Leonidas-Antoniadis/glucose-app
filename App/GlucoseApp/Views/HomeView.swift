@@ -14,6 +14,11 @@ struct HomeView: View {
                     if let notice = model.storageNotice {
                         StorageNoticeCard(notice: notice)
                     }
+                    if let problem = model.autoBackupProblem {
+                        AutoBackupProblemCard(problem: problem)
+                    } else if model.showsAutoBackupOffer {
+                        AutoBackupOfferCard()
+                    }
                     // Re-checked every 30 seconds: when readings stop, nothing else changes, and the
                     // value must still turn grey and the "No reading since" banner appear.
                     TimelineView(.periodic(from: .now, by: 30)) { context in

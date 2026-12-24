@@ -58,7 +58,7 @@ Captured automatically in the iOS Simulator by the iOS build, using the demo sen
 | Sounds | Separate low and high alarms (including ultra loud, high-pitched ones), chime, pulse, 9 voice clips, import your own tunes |
 | Reports | 1-90 days: time in ranges with consensus targets, mean, GMI, SD, CV, day/night, AGP, daily overlay, PDF and CSV export |
 | Logbook | Meals, insulin, exercise and notes, shown as chart markers. From the home screen: food in one tap, insulin with your usual doses, Undo, and when you last took insulin and ate |
-| Privacy | All data on the phone, excluded from iCloud backup, kept for 91 days then deleted, optional Face ID lock (also covers the App Switcher), option to hide values on the Lock Screen, password-encrypted backup file |
+| Privacy | All data on the phone, excluded from iCloud backup, kept for 91 days then deleted, optional Face ID lock (also covers the App Switcher), option to hide values on the Lock Screen, password-encrypted backup file (by hand, or automatically every week and after each app update to a folder you choose, such as iCloud Drive; the newest 8 are kept, about 3 MB each) |
 | Battery | "Run in background" switch: off stops the sensor connection while the app is closed (no alerts then) and resumes when you open it |
 | Surfaces | Home-screen and lock-screen widgets, Live Activity with Dynamic Island, button to bring the Live Activity back after swiping it away; a small grey speaker next to the time shows the media volume (🔊 60%, crossed out when muted), the volume alarms the app plays use |
 | Demo | A simulated sensor (real time or 60x) to try everything without a sensor |
@@ -127,6 +127,7 @@ The protocol follows community reverse-engineering (DiaBLE, LibreTransmitter). T
 | Phone left out of range | It reconnects by itself when you're back (this can take a few minutes); no new pairing is needed. If a connection stays up but no data arrives for 4 minutes, the app drops and remakes it. Each Bluetooth packet only covers the last ~45 minutes, so a banner offers an NFC scan to fill longer gaps (the sensor keeps 8 hours). |
 | Phone restarted | iOS only reconnects after the app has been opened once; an "Open Glucose" notification and the scheduled "No glucose data" alert remind you. Until the first unlock iOS keeps the app's files closed, so the app waits for it instead of starting from standard settings (which could then be saved over yours). |
 | Settings file damaged | The unreadable file is kept on the phone (never saved over) and the copy from before the last change is loaded; Home says so. Settings, sensor, logbook and fingersticks each keep that earlier copy. |
+| Settings or calibration lost | Restore the latest backup (Settings → Backup and restore). With the same sensor paired again, its calibration comes back from the backup; fingersticks already used again aren't counted twice. |
 
 ### Raw sensor data
 
