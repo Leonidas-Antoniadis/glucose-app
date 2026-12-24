@@ -11,6 +11,9 @@ struct HomeView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    if let notice = model.storageNotice {
+                        StorageNoticeCard(notice: notice)
+                    }
                     // Re-checked every 30 seconds: when readings stop, nothing else changes, and the
                     // value must still turn grey and the "No reading since" banner appear.
                     TimelineView(.periodic(from: .now, by: 30)) { context in

@@ -29,6 +29,9 @@ final class AppModel {
     private(set) var timeSensitiveAllowed = true
     /// Why alerts can't be seen or heard (notifications or their sounds turned off), if so.
     private(set) var notificationProblem: String?
+    /// The saved settings weren't used as they were (a damaged file, or one that couldn't be
+    /// opened): Home says so until dismissed.
+    private(set) var storageNotice: StoreStartup<AppSettings>.Notice?
     let sensor: SensorConnection
 
     /// Readings kept in memory (enough for 14-day reports).
@@ -48,6 +51,8 @@ final class AppModel {
     @ObservationIgnored private let demoSensor: SimulatedSensor
     @ObservationIgnored private var started = false
     @ObservationIgnored private var savedSettings: AppSettings
+    /// False while the settings file couldn't be opened: saving would replace it with standard settings.
+    @ObservationIgnored private var settingsCanSave: Bool
     @ObservationIgnored private var batteryAlerted = false
     @ObservationIgnored private var isActive = true
     @ObservationIgnored private var batteryObserver: NSObjectProtocol?
@@ -62,7 +67,16 @@ final class AppModel {
     init() {
         let stores = AppStores()
         self.stores = stores
-        var settings = stores.settings.load() ?? AppSettings()
+        // A damaged file is kept aside and the copy from before the last change used instead; a
+        // file that can't be opened is never saved over (see `AppLauncher`, which waits for that).
+        let startup = StoreStartup(stores.settings.read(), defaults: AppSettings())
+        var settings = startup.value
+        if startup.canSave, startup.notice != nil {
+            // The copy (or the standard settings) becomes the settings file, next to the kept one.
+            try? stores.settings.save(settings)
+        }
+        self.settingsCanSave = startup.canSave
+        self.storageNotice = ScreenshotMode.isActive ? nil : startup.notice
         if ScreenshotMode.isActive {
             settings.onboardingDone = !ScreenshotMode.showsOnboarding
             settings.dataSource = .demo
@@ -845,10 +859,12 @@ final class AppModel {
     func settingsChanged() {
         let old = savedSettings
         savedSettings = settings
-        do {
-            try stores.settings.save(settings)
-        } catch {
-            lastError = "Couldn't save settings: \(error.localizedDescription)"
+        if settingsCanSave {
+            do {
+                try stores.settings.save(settings)
+            } catch {
+                lastError = "Couldn't save settings: \(error.localizedDescription)"
+            }
         }
         if old.ruleSet != settings.ruleSet {
             // Turning an alert's Sleep 6 h switch off also ends its Sleep.
@@ -1282,6 +1298,16 @@ final class AppModel {
         checkBattery()
     }
 
+    func dismissStorageNotice() {
+        storageNotice = nil
+    }
+
+    /// Screenshot mode only: Home as after a damaged settings file.
+    func showStorageNoticeForScreenshot(_ notice: StoreStartup<AppSettings>.Notice) {
+        guard ScreenshotMode.isActive else { return }
+        storageNotice = notice
+    }
+
     /// A volume change shows on the Lock Screen card and the widgets right away while the app
     /// runs, not only with the next reading. Holding a volume button steps it many times, so the
     /// update waits for it to settle.
@@ -1359,6 +1385,9 @@ final class AppModel {
         restored.dataSource = settings.dataSource
         restored.demoSpeed = settings.demoSpeed
         settings = restored
+        // Restoring is a choice to replace the saved settings, whatever happened to them.
+        settingsCanSave = true
+        storageNotice = nil
 
         let knownNotes = Set(logbook.map(\.id))
         let newNotes = payload.logbook.filter { !knownNotes.contains($0.id) }

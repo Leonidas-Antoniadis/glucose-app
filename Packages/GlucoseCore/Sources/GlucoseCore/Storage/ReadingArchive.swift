@@ -189,26 +189,3 @@ public final class ReadingArchive: @unchecked Sendable {
         }
     }
 }
-
-/// Small Codable value stored as one JSON file (settings, sensor, logbook).
-public struct JSONFileStore<Value: Codable> {
-    public let url: URL
-
-    public init(url: URL) {
-        self.url = url
-    }
-
-    public func load() -> Value? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        return try? JSONDecoder().decode(Value.self, from: data)
-    }
-
-    public func save(_ value: Value) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(value).write(to: url, options: .atomic)
-    }
-
-    public func delete() {
-        try? FileManager.default.removeItem(at: url)
-    }
-}

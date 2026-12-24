@@ -125,7 +125,8 @@ The protocol follows community reverse-engineering (DiaBLE, LibreTransmitter). T
 | Scanning again while connected | Safe: it only reads the 8-hour history, fills gaps and doesn't disturb the Bluetooth link. |
 | Pairing the same sensor again | Allowed; calibration is kept. |
 | Phone left out of range | It reconnects by itself when you're back (this can take a few minutes); no new pairing is needed. If a connection stays up but no data arrives for 4 minutes, the app drops and remakes it. Each Bluetooth packet only covers the last ~45 minutes, so a banner offers an NFC scan to fill longer gaps (the sensor keeps 8 hours). |
-| Phone restarted | iOS only reconnects after the app has been opened once; the scheduled "No glucose data" alert reminds you. |
+| Phone restarted | iOS only reconnects after the app has been opened once; an "Open Glucose" notification and the scheduled "No glucose data" alert remind you. Until the first unlock iOS keeps the app's files closed, so the app waits for it instead of starting from standard settings (which could then be saved over yours). |
+| Settings file damaged | The unreadable file is kept on the phone (never saved over) and the copy from before the last change is loaded; Home says so. Settings, sensor, logbook and fingersticks each keep that earlier copy. |
 
 ### Raw sensor data
 

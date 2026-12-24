@@ -1,20 +1,91 @@
 import SwiftUI
+import UIKit
+import Observation
+import UserNotifications
 import GlucoseCore
 
 @main
 struct GlucoseApp: App {
-    @State private var model = AppModel()
+    @State private var launcher = AppLauncher()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
-            RootView()
-                .environment(model)
-                .environment(model.sensor)
+            if let model = launcher.model {
+                RootView()
+                    .environment(model)
+                    .environment(model.sensor)
+            } else {
+                WaitingForUnlockView()
+            }
         }
         .onChange(of: scenePhase) { _, phase in
-            model.scenePhaseChanged(phase)
+            if let model = launcher.model {
+                model.scenePhaseChanged(phase)
+            } else {
+                launcher.startIfUnlocked()
+            }
         }
+    }
+}
+
+/// Starts the app once its saved files can be opened. After a restart iOS keeps them closed until
+/// the phone is unlocked once, and may start the app in the background before that (for
+/// Bluetooth or a notification button). Starting then meant starting from standard settings in
+/// the demo, and saving those over yours later. Now the app waits for the first unlock.
+@MainActor
+@Observable
+final class AppLauncher {
+    private(set) var model: AppModel?
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
+
+    static let openAfterRestartID = "open-after-restart"
+
+    init() {
+        startIfUnlocked()
+        guard model == nil else { return }
+        // Until it starts, the app can't reach the sensor or sound alerts: ask to be opened.
+        let content = UNMutableNotificationContent()
+        content.title = "Open Glucose"
+        content.body = "Your iPhone restarted. Unlock it and open Glucose once, so it reconnects to the sensor and alerts work again."
+        content.sound = .default
+        content.interruptionLevel = .timeSensitive
+        UNUserNotificationCenter.current().add(UNNotificationRequest(
+            identifier: Self.openAfterRestartID, content: content,
+            trigger: UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)))
+        for name in [UIApplication.protectedDataDidBecomeAvailableNotification, UIApplication.didBecomeActiveNotification] {
+            observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.startIfUnlocked() }
+            })
+        }
+    }
+
+    func startIfUnlocked() {
+        guard model == nil, !AppStores.savedDataIsLocked else { return }
+        model = AppModel()
+        for observer in observers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        observers = []
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [Self.openAfterRestartID])
+        center.removeDeliveredNotifications(withIdentifiers: [Self.openAfterRestartID])
+    }
+}
+
+/// For the moment before the saved files open: in practice only right after a restart.
+struct WaitingForUnlockView: View {
+    var body: some View {
+        VStack(spacing: 12) {
+            ProgressView()
+            Text("Unlock your iPhone to start Glucose")
+                .font(.headline)
+            Text("After a restart iOS keeps your saved settings closed until the first unlock.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .padding()
     }
 }
 
@@ -52,7 +123,7 @@ enum ScreenshotMode {
 
     /// `-screen NAME` opens a single screen (sensor, raw, packet, nfc, history, rule, add, battery, accuracy, guide, wear,
     /// bedtime, fingerstick, rulesleep, alertsasleep, lockalert, homealert,
-    /// lockvolume, homevolume).
+    /// lockvolume, homevolume, storagenotice, storagenotices).
     static var screen: String? {
         guard isActive, let index = arguments.firstIndex(of: "-screen"), index + 1 < arguments.count else { return nil }
         return arguments[index + 1]
@@ -189,6 +260,20 @@ struct ScreenshotScreen: View {
                 LockScreenVolumePreview()
             case "homevolume":
                 HomeScreenVolumePreview()
+            case "storagenotice":
+                // Home after a damaged settings file: the earlier copy was loaded.
+                MainTabs()
+                    .task { model.showStorageNoticeForScreenshot(.restoredPrevious) }
+            case "storagenotices":
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        StorageNoticeCard(notice: .restoredPrevious)
+                        StorageNoticeCard(notice: .startedOver)
+                        StorageNoticeCard(notice: .notOpened)
+                    }
+                    .padding()
+                }
+                .navigationTitle("Settings messages")
             default:
                 MainTabs()
             }
